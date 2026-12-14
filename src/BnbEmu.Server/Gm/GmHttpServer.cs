@@ -33,6 +33,8 @@ public sealed class GmHttpServer : IDisposable
     private const int MaxRequestBodyBytes = 1024 * 1024;
 
     private readonly GmService _service;
+    private readonly GmShopService? _shopService;
+    private readonly GmShopImages _shopImages;
     private readonly Func<byte[]?> _indexHtmlLoader;
     private readonly ILogger _logger;
     private readonly object _gate = new();
@@ -43,14 +45,20 @@ public sealed class GmHttpServer : IDisposable
     /// <param name="service">GM 业务层（构造注入）。</param>
     /// <param name="indexHtmlLoader">静态页字节加载器（缺省读 data/gm/index.html；测试可注入）。</param>
     /// <param name="logger">日志（可空）。</param>
+    /// <param name="shopService">商城维护业务层（可空，空时 /api/shop/* 返回 404）。</param>
+    /// <param name="shopImages">商城物品图片接入位（缺省读 data/gm/images/，无图占位 SVG）。</param>
     public GmHttpServer(
         GmService service,
         Func<byte[]?>? indexHtmlLoader = null,
-        ILogger<GmHttpServer>? logger = null)
+        ILogger<GmHttpServer>? logger = null,
+        GmShopService? shopService = null,
+        GmShopImages? shopImages = null)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _indexHtmlLoader = indexHtmlLoader ?? LoadIndexHtml;
         _logger = logger ?? NullLogger<GmHttpServer>.Instance;
+        _shopService = shopService;
+        _shopImages = shopImages ?? new GmShopImages();
     }
 
     /// <summary>实际监听端口（未启动为 -1；配置 port=0 时为系统分配端口）。</summary>
@@ -302,6 +310,25 @@ public sealed class GmHttpServer : IDisposable
             }
 
             var method = context.Request.HttpMethod.ToUpperInvariant();
+
+            // 商城物品图片走二进制响应（真实图标 PNG 或占位 SVG），鉴权与 /api/ 一致，
+            // 前端 img 标签以 ?token= 兼容（带不了自定义头）。
+            if (method == "GET" && path == "/api/shop/image")
+            {
+                var image = _shopImages.GetImage(
+                    QueryInt(query, "itemId", 0),
+                    QueryInt(query, "origProdId", 0),
+                    QueryInt(query, "cat", -1));
+                context.Response.ContentType = image.ContentType;
+                // 真实图标可缓存一天；占位图不缓存，套图后立即生效。
+                context.Response.Headers["Cache-Control"] =
+                    image.IsRealIcon ? "private, max-age=86400" : "no-store";
+                context.Response.StatusCode = 200;
+                context.Response.ContentLength64 = image.Bytes.Length;
+                context.Response.OutputStream.Write(image.Bytes, 0, image.Bytes.Length);
+                return;
+            }
+
             var body = method == "POST"
                 ? GmJson.ParseObject(ReadBody(context))
                 : new Dictionary<string, object?>();
@@ -322,6 +349,21 @@ public sealed class GmHttpServer : IDisposable
                     GmJson.Str(body, "accountKey"),
                     GmJson.IntVal(body, "level", 1),
                     GmJson.IntVal(body, "expRemainder", 0)),
+                ("POST", "/api/account/cash") => _service.SetCash(
+                    GmJson.Str(body, "accountKey"), GmJson.IntVal(body, "cash", 0)),
+                ("POST", "/api/account/character") => _service.SetCharacter(
+                    GmJson.Str(body, "accountKey"), GmJson.IntVal(body, "bomber", 0)),
+                ("POST", "/api/account/item/count") => _service.SetItemCount(
+                    GmJson.Str(body, "accountKey"),
+                    GmJson.IntVal(body, "itemId", 0),
+                    GmJson.IntVal(body, "count", 1)),
+                ("POST", "/api/account/equip") => _service.EquipItem(
+                    GmJson.Str(body, "accountKey"),
+                    GmJson.IntVal(body, "itemId", 0),
+                    NullableInt(body, "equipSlot")),
+                ("POST", "/api/account/unequip") => _service.UnequipItem(
+                    GmJson.Str(body, "accountKey"),
+                    GmJson.IntVal(body, "itemId", 0)),
                 ("POST", "/api/account/item/give") => _service.GiveItem(
                     GmJson.Str(body, "accountKey"),
                     GmJson.IntVal(body, "itemId", 0),
@@ -340,6 +382,32 @@ public sealed class GmHttpServer : IDisposable
                     query.TryGetValue("size", out var size) && int.TryParse(size, out var sizeValue) ? sizeValue : 50),
                 ("GET", "/api/room") => _service.GetRoomState(),
                 ("POST", "/api/room/notice") => _service.BroadcastNotice(GmJson.Str(body, "message")),
+                // 商城维护（GmShopService 未注入时为 null → 404，与未启用一致）。
+                ("GET", "/api/shop/categories") => _shopService?.GetCategories(),
+                ("GET", "/api/shop/items") => _shopService?.ListItems(
+                    QueryInt(query, "cat", -1),
+                    query.TryGetValue("q", out var shopQ) ? shopQ : "",
+                    query.TryGetValue("listed", out var listed) ? listed : "all",
+                    query.TryGetValue("modifiedOnly", out var modifiedOnly)
+                        && string.Equals(modifiedOnly, "true", StringComparison.OrdinalIgnoreCase),
+                    QueryInt(query, "page", 1),
+                    QueryInt(query, "size", 48)),
+                ("POST", "/api/shop/item") => _shopService?.UpdateItem(
+                    GmJson.IntVal(body, "origProdId", 0),
+                    NullableInt(body, "price1"),
+                    NullableInt(body, "price2"),
+                    NullableBool(body, "listed")),
+                ("POST", "/api/shop/item/reset") => _shopService?.ResetItem(
+                    GmJson.IntVal(body, "origProdId", 0)),
+                ("POST", "/api/shop/batch") => _shopService?.BatchUpdate(
+                    IntList(body, "origProdIds"),
+                    NullableInt(body, "price1"),
+                    NullableInt(body, "price2"),
+                    NullableBool(body, "listed")),
+                ("POST", "/api/shop/reset") => _shopService?.ResetItems(
+                    IntList(body, "origProdIds")),
+                ("GET", "/api/shop/by-item") => _shopService?.ListByItemId(
+                    QueryInt(query, "itemId", 0)),
                 _ => null,
             };
 
@@ -361,6 +429,72 @@ public sealed class GmHttpServer : IDisposable
             _logger.LogError(ex, "[GM] API 异常：{Message}", ex.Message);
             SendJson(context, 500, ErrorBody(ex.Message));
         }
+    }
+
+    private static int QueryInt(
+        IReadOnlyDictionary<string, string> query, string key, int defaultValue) =>
+        query.TryGetValue(key, out var raw) && int.TryParse(raw, out var value)
+            ? value
+            : defaultValue;
+
+    // 可选整数字段：缺失/null 返回 null（商城改价未传字段保持现状），非整数抛 400。
+    private static int? NullableInt(IReadOnlyDictionary<string, object?> body, string key)
+    {
+        if (!body.TryGetValue(key, out var value) || value is null)
+        {
+            return null;
+        }
+
+        return value switch
+        {
+            long l when l is >= int.MinValue and <= int.MaxValue => (int)l,
+            int i => i,
+            double d when d == Math.Truncate(d) && d is >= int.MinValue and <= int.MaxValue => (int)d,
+            string s when int.TryParse(s.Trim(), out var parsed) => parsed,
+            _ => throw new ArgumentException($"{key} 必须是整数"),
+        };
+    }
+
+    private static bool? NullableBool(IReadOnlyDictionary<string, object?> body, string key)
+    {
+        if (!body.TryGetValue(key, out var value) || value is null)
+        {
+            return null;
+        }
+
+        return value switch
+        {
+            bool b => b,
+            string s when bool.TryParse(s.Trim(), out var parsed) => parsed,
+            _ => throw new ArgumentException($"{key} 必须是布尔值"),
+        };
+    }
+
+    private static List<int> IntList(IReadOnlyDictionary<string, object?> body, string key)
+    {
+        if (!body.TryGetValue(key, out var value) || value is null)
+        {
+            return [];
+        }
+
+        if (value is not List<object?> list)
+        {
+            throw new ArgumentException($"{key} 必须是整数数组");
+        }
+
+        var result = new List<int>(list.Count);
+        foreach (var element in list)
+        {
+            result.Add(element switch
+            {
+                long l when l is >= int.MinValue and <= int.MaxValue => (int)l,
+                int i => i,
+                double d when d == Math.Truncate(d) => (int)d,
+                _ => throw new ArgumentException($"{key} 必须是整数数组"),
+            });
+        }
+
+        return result;
     }
 
     private static bool Authorized(

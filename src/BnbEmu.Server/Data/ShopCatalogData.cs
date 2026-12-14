@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using BnbEmu.Server.Domain;
+using BnbEmu.Server.Persistence;
 
 namespace BnbEmu.Server.Data;
 
@@ -211,12 +212,74 @@ public sealed record ShopItemEntry(
         HashCode.Combine(ProdId, Category, Name, PeriodType, ItemId, Count, Desc, Tail);
 }
 
+/// <summary>
+/// 商城目录不可变快照：下发条目、索引、SSD 缓存块与内容哈希同属一个快照，
+/// GM 改价/上下架时整体重建并原子替换（见 <see cref="ShopCatalogData.ApplyOverrides"/>），
+/// 避免重建瞬间版本哈希与目录内容错配。快照内集合与 byte[] 调用方不得修改。
+/// </summary>
+public sealed class ShopCatalogSnapshot
+{
+    internal ShopCatalogSnapshot(
+        IReadOnlyList<ShopItemEntry> allItems,
+        IReadOnlyList<ShopItemEntry> listedItems,
+        IReadOnlyDictionary<int, ShopItemOverride> overrides,
+        byte[] cacheBlock,
+        byte[] cachedBlob,
+        int catalogHash,
+        int plainHash)
+    {
+        AllItems = allItems;
+        Items = listedItems;
+        Overrides = overrides;
+        CacheBlock = cacheBlock;
+        CachedBlob = cachedBlob;
+        CatalogHash = catalogHash;
+        PlainHash = plainHash;
+        ByProdId = listedItems.ToDictionary(item => item.ProdId);
+        ByOrigProdId = listedItems.ToDictionary(item => item.OrigProdId);
+        AllByOrigProdId = allItems.ToDictionary(item => item.OrigProdId);
+    }
+
+    /// <summary>全部条目（含已下架，价格为覆盖后生效价，ProdId 为稳定下发编号）。</summary>
+    public IReadOnlyList<ShopItemEntry> AllItems { get; }
+
+    /// <summary>在售条目（实际下发 op 65 的目录，下架项留空号不移位）。</summary>
+    public IReadOnlyList<ShopItemEntry> Items { get; }
+
+    /// <summary>本快照叠加的 GM 覆盖层（按 orig_prod_id 索引，只含命中基础目录的行）。</summary>
+    public IReadOnlyDictionary<int, ShopItemOverride> Overrides { get; }
+
+    /// <summary>在售条目按下发顺序号索引（购买请求 op 267 查询用，下架项查不到即拒绝）。</summary>
+    public IReadOnlyDictionary<int, ShopItemEntry> ByProdId { get; }
+
+    /// <summary>在售条目按原始 prod_id 索引。</summary>
+    public IReadOnlyDictionary<int, ShopItemEntry> ByOrigProdId { get; }
+
+    /// <summary>全部条目按原始 prod_id 索引（含已下架，GM 维护查询用）。</summary>
+    public IReadOnlyDictionary<int, ShopItemEntry> AllByOrigProdId { get; }
+
+    public byte[] CacheBlock { get; }
+
+    public byte[] CachedBlob { get; }
+
+    /// <summary>目录内容哈希（op 261/17 版本戳；任一字节变化哈希随之变化）。</summary>
+    public int CatalogHash { get; }
+
+    public int PlainHash { get; }
+
+    /// <summary>该商品是否在售（无覆盖或覆盖 Listed 不为 false）。</summary>
+    public bool IsListed(int origProdId) =>
+        !Overrides.TryGetValue(origProdId, out var itemOverride) || itemOverride.Listed != false;
+}
+
 // 商城目录主数据管理器（与 FxdynMapInfo / MapCatalog 平级）。
 // 负责从单一事实源 data/data/shop_catalog.json 加载商品列表、商品查询、缓存块与版本戳生成。
 // （原 src/main/resources/data/shop_catalog.json，目标布局下位于 data/ 之下。）
 //
-// 惰性加载的静态只读目录：Lazy<T> 线程安全、只解析一次；加载失败异常被缓存重复抛出。
-// 返回的 byte[] 为缓存的同一数组，调用方不得修改。
+// 基础目录惰性加载只解析一次；当前生效目录是不可变快照（基础目录 + GM 覆盖层），
+// GM 改价/上下架后重建快照并原子替换 volatile 引用，读路径无锁。
+// 无覆盖时快照与历史静态目录逐字节一致（黄金测试守护）。
+// 返回的 byte[] 为快照内同一数组，调用方不得修改。
 public static class ShopCatalogData
 {
     private const string ShopCatalogSourcePath = "data/data/shop_catalog.json";
@@ -231,43 +294,108 @@ public static class ShopCatalogData
         "f10", "f11", "f12", "f13", "f14",
     };
 
-    private static readonly Lazy<IReadOnlyList<ShopItemEntry>> DefaultItemsLazy = new(LoadDefaultItems);
+    private static readonly Lazy<IReadOnlyList<ShopItemEntry>> BaseDefaultItemsLazy =
+        new(LoadDefaultItems);
 
-    private static readonly Lazy<IReadOnlyDictionary<int, ShopItemEntry>> ByProdIdLazy = new(() =>
+    // 当前生效快照：volatile 引用原子替换，读路径无锁；初始为无覆盖基础目录。
+    private static volatile ShopCatalogSnapshot? _current;
+
+    private static readonly object ApplyGate = new();
+
+    /// <summary>基础下发条目（无 GM 覆盖，ProdId 已稳定重编号；GM 维护的原始价来源）。</summary>
+    public static IReadOnlyList<ShopItemEntry> BaseDefaultItems => BaseDefaultItemsLazy.Value;
+
+    /// <summary>当前生效目录快照（首次访问时以无覆盖基础目录构建）。</summary>
+    public static ShopCatalogSnapshot Current
     {
-        var map = new Dictionary<int, ShopItemEntry>();
-        foreach (var item in DefaultItems)
+        get
         {
-            map[item.ProdId] = item;
+            var snapshot = _current;
+            if (snapshot is not null)
+            {
+                return snapshot;
+            }
+
+            lock (ApplyGate)
+            {
+                return _current ??= BuildSnapshot(BaseDefaultItems, EmptyOverrides);
+            }
+        }
+    }
+
+    private static readonly IReadOnlyDictionary<int, ShopItemOverride> EmptyOverrides =
+        new Dictionary<int, ShopItemOverride>();
+
+    /// <summary>
+    /// 纯函数构建快照：基础条目叠加覆盖层（改价写生效价、下架排除出下发目录）。
+    /// 下架不重编号：其余商品 ProdId 与基础目录完全一致，空号保留，
+    /// 持有旧目录的客户端按旧号购买不会买错（下架号查不到条目被拒绝）。
+    /// 覆盖指向基础目录不存在的 orig_prod_id 时忽略该行。
+    /// 无覆盖时下发字节与历史静态目录逐字节一致。
+    /// </summary>
+    public static ShopCatalogSnapshot BuildSnapshot(
+        IReadOnlyList<ShopItemEntry> baseItems,
+        IReadOnlyDictionary<int, ShopItemOverride> overrides)
+    {
+        var knownIds = baseItems.Select(item => item.OrigProdId).ToHashSet();
+        var effectiveOverrides = overrides
+            .Where(pair => knownIds.Contains(pair.Key) && !pair.Value.IsEmpty)
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+
+        var allItems = new List<ShopItemEntry>(baseItems.Count);
+        var listedItems = new List<ShopItemEntry>(baseItems.Count);
+        foreach (var item in baseItems)
+        {
+            var effective = item;
+            if (effectiveOverrides.TryGetValue(item.OrigProdId, out var itemOverride)
+                && (itemOverride.Price1 is not null || itemOverride.Price2 is not null))
+            {
+                effective = item with
+                {
+                    Tail = item.Tail with
+                    {
+                        Price1 = itemOverride.Price1 ?? item.Tail.Price1,
+                        Price2 = itemOverride.Price2 ?? item.Tail.Price2,
+                    },
+                };
+                effective.OrigProdId = item.OrigProdId;
+            }
+
+            allItems.Add(effective);
+            if (!effectiveOverrides.TryGetValue(item.OrigProdId, out var listedOverride)
+                || listedOverride.Listed != false)
+            {
+                listedItems.Add(effective);
+            }
         }
 
-        return map;
-    });
+        var plain = BuildBlock(listedItems);
+        var cacheBlock = SsdCodec.BuildBlock(plain[SsdBlockHeaderBytes..]);
+        return new ShopCatalogSnapshot(
+            allItems.AsReadOnly(),
+            listedItems.AsReadOnly(),
+            effectiveOverrides,
+            cacheBlock,
+            SsdCodec.Encode(cacheBlock),
+            Adler32.ComputeSsdBlock(cacheBlock),
+            Adler32.ComputeSsdBlock(plain));
+    }
 
-    private static readonly Lazy<IReadOnlyDictionary<int, ShopItemEntry>> ByOrigProdIdLazy = new(() =>
+    /// <summary>
+    /// 热更新：以新覆盖层重建快照并原子替换当前目录，返回新快照。
+    /// 客户端进频道（op 261）/进商城（op 17）比对 CatalogHash 不一致后
+    /// 自动发 op 276 拉新目录；已打开商城界面的玩家需退出重进才刷新。
+    /// </summary>
+    public static ShopCatalogSnapshot ApplyOverrides(
+        IReadOnlyDictionary<int, ShopItemOverride> overrides)
     {
-        var map = new Dictionary<int, ShopItemEntry>();
-        foreach (var item in DefaultItems)
+        lock (ApplyGate)
         {
-            map[item.OrigProdId] = item;
+            var snapshot = BuildSnapshot(BaseDefaultItems, overrides);
+            _current = snapshot;
+            return snapshot;
         }
-
-        return map;
-    });
-
-    private static readonly Lazy<byte[]> CacheBlockLazy = new(() =>
-    {
-        var plain = BuildBlock(DefaultItems);
-        return SsdCodec.BuildBlock(plain[SsdBlockHeaderBytes..]);
-    });
-
-    private static readonly Lazy<int> CatalogHashLazy =
-        new(() => Adler32.ComputeSsdBlock(CacheBlock));
-
-    private static readonly Lazy<int> PlainHashLazy =
-        new(() => Adler32.ComputeSsdBlock(BuildBlock(DefaultItems)));
-
-    private static readonly Lazy<byte[]> CachedBlobLazy = new(() => SsdCodec.Encode(CacheBlock));
+    }
 
     // 读取源 JSON 文本，供加载与回归测试复用。
     public static string ReadSourceText() => DataResource.Text(ShopCatalogSourcePath);
@@ -539,7 +667,8 @@ public static class ShopCatalogData
         97, 99, 100, 107, 108, 109, 110, 121, 122, 126, 134,
     };
 
-    public static IReadOnlyList<ShopItemEntry> DefaultItems => DefaultItemsLazy.Value;
+    /// <summary>当前生效目录的在售条目（无覆盖时与基础目录一致）。</summary>
+    public static IReadOnlyList<ShopItemEntry> DefaultItems => Current.Items;
 
     private static IReadOnlyList<ShopItemEntry> LoadDefaultItems()
     {
@@ -590,26 +719,26 @@ public static class ShopCatalogData
         return result.AsReadOnly();
     }
 
-    // 按下发顺序号查商品（购买请求 op 267 带的就是这个号）。
+    // 按下发顺序号查在售商品（购买请求 op 267 带的就是这个号；下架项查不到，购买被拒绝）。
     public static ShopItemEntry? FindByProdId(int prodId) =>
-        ByProdIdLazy.Value.TryGetValue(prodId, out var entry) ? entry : null;
+        Current.ByProdId.TryGetValue(prodId, out var entry) ? entry : null;
 
-    // 按数据源原始 prod_id 查商品（套装表/内部逻辑用）。
+    // 按数据源原始 prod_id 查在售商品（套装表/内部逻辑用；下架项查不到）。
     public static ShopItemEntry? FindByOrigProdId(int origProdId) =>
-        ByOrigProdIdLazy.Value.TryGetValue(origProdId, out var entry) ? entry : null;
+        Current.ByOrigProdId.TryGetValue(origProdId, out var entry) ? entry : null;
 
-    // 原始 prod_id → 下发顺序号（套装映射 op 66 翻译用）；未知号原样返回。
+    // 原始 prod_id → 稳定下发顺序号（套装映射 op 66 翻译用，下架留空号编号不变）；未知号原样返回。
     public static int WireProdId(int origProdId) =>
-        ByOrigProdIdLazy.Value.TryGetValue(origProdId, out var entry) ? entry.ProdId : origProdId;
+        Current.AllByOrigProdId.TryGetValue(origProdId, out var entry) ? entry.ProdId : origProdId;
 
     public static int Adler32Zero(byte[] data, int offset, int length) =>
         Adler32.ComputeZero(data.AsSpan(offset, length));
 
-    public static byte[] CacheBlock => CacheBlockLazy.Value;
+    public static byte[] CacheBlock => Current.CacheBlock;
 
-    public static int CatalogHash => CatalogHashLazy.Value;
+    public static int CatalogHash => Current.CatalogHash;
 
-    public static int PlainHash => PlainHashLazy.Value;
+    public static int PlainHash => Current.PlainHash;
 
-    public static byte[] CachedBlob => CachedBlobLazy.Value;
+    public static byte[] CachedBlob => Current.CachedBlob;
 }

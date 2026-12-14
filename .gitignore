@@ -30,3 +30,7 @@ cap/
 .idea/
 *.swp
 .DS_Store
+
+# GM 商城真实图标（本地提取的客户端素材，不进公开仓库；仅保留说明）
+data/gm/images/*
+!data/gm/images/README.md

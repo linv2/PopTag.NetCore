@@ -59,6 +59,27 @@ dotnet test BnbEmu.slnx
 
 GM 控制台默认关；开启后默认只绑本机，远程访问用 SSH 隧道：`ssh -L 18080:127.0.0.1:18080 <服务器>` 后打开 `http://127.0.0.1:18080`。如需公网直连，`gm.host` 改 `0.0.0.0` 且**必须设置 `gm.token`**（否则拒绝启动），同时安全组放行端口。token 建议用环境变量 `BNBEMU_GM_TOKEN` 注入，不要把真实值写进仓库。
 
+### GM 人物管理 / 装备插槽 / 背包（二期）
+
+GM 页面左侧为人物列表（在线状态、等级、Lucci、Cash、当前角色），点选后右侧依次是人物管理、装备插槽、背包三个区块，与下方商城维护联动：
+
+- **人物管理**：角色展示区（角色名/账号/在线/胜平负/背包与已穿戴件数）+ 等级/经验/Lucci/Cash 统计格；可编辑等级与经验（一起提交）、Lucci、Cash，并从角色下拉（后端 `characters` 列表）改当前角色；保留按物品 ID 发物品（累加/设为）。
+- **装备插槽**：已穿戴物品按装备大类 `equipGroup` 分组展示（图片、名称、复合槽位号与子槽），可一键卸下回背包，也可查看该物品的商城条目。
+- **背包**：未穿戴物品以客户端式背包格展示（图片、数量徽标、过期时间）；可改数量（填 0 即删条目）、删除（二次确认，只删未穿戴条目、不影响已穿戴同 ID 装备）、穿戴（`equipGroup=0` 的物品禁用并注明不可穿戴；槽位号预填后端建议槽位、可改）、查看商城条目；清背包有二次确认，保留已穿戴装备与背包扩容。
+- **与商城联动**：背包/插槽「查看商城条目」展示该物品在商城目录中的价格与上下架状态，并可定位到下方商城搜索；商城卡片有「发给当前人物」把物品 ×1 累加发到选中人物背包，未选人物时先提示选中。所有操作成功后自动刷新人物/插槽/背包并弹成功气泡；后端数据全程经 `textContent` 上屏防 XSS。
+- **API**（均走 GM 鉴权 `X-GM-Token` 头）：`GET /api/account?key=`（详情含 `cash`/`bomber`/`bomberName`/`characters[]`，`inventory[]` 每项含 `itemId`/`name`/`category`/`count`/`equipSlot`/`equipped`/`equipGroup`/`equipGroupName`/`subSlot`/`suggestedEquipSlot`/`expireAt`/`arg1`/`imageUrl`）、`POST /api/account/cash`、`POST /api/account/character`、`POST /api/account/item/count`（0=删条目）、`POST /api/account/equip`（`equipSlot` 可选，缺省用建议槽位）、`POST /api/account/unequip`；既有改金币/等级/发物品/删物品/清背包/物品搜索不变。图片 `imageUrl` 在有 token 时由前端追加编码后的 `&token=`。
+- **未验证**：真实客户端中改角色/穿戴/卸下后的外观与背包刷新（在线同步包是否被当前舞台接受）、穿戴子槽公式仅水泡/进阶卡/背景/名牌四类已查清并自动推导，其余分类须显式填复合槽位，待实机补样本校准、过期时间 `expireAt` 的单位（页面仅对疑似秒/毫秒时间戳格式化日期，其余原样展示）。
+
+### GM 商城维护
+
+GM 页面（`data/gm/index.html`，单文件、无外部 CDN）含「商城维护」区块：按分类页签浏览商城目录，支持搜索、上下架/已修改筛选、分页、单件改价与上下架、恢复默认、勾选批量上架/下架/改价/恢复默认，以及卡片「发给当前人物」。设计与图片接入详见 [docs/gm-shop.md](docs/gm-shop.md)。
+
+- **覆盖层存储**：改动不写回基础商城数据，而是以 `origProdId` 为键存入 `bnb.db` 的覆盖层表 `shop_item_overrides`（价格 `price1`/`price2` 与上下架 `listed` 的覆盖值）；无覆盖记录即默认价、默认上架。恢复默认即清除对应覆盖，备份/恢复 `bnb.db` 时覆盖随库一起走。
+- **热更新行为**：保存后目录立即热更新（响应带新 `catalogHash` 目录指纹），新进入商城的玩家拿到新目录；**已在商城内的玩家需退出重进商城才看到新目录**，页面操作后也会这样提示。无需重启服务端。
+- **API**（均走 GM 鉴权 `X-GM-Token` 头）：`GET /api/shop/categories`（分类与计数）、`GET /api/shop/items?cat=&q=&listed=&modifiedOnly=&page=&size=`（分页列表）、`POST /api/shop/item`（单件改价/上下架）、`POST /api/shop/item/reset`（单件恢复默认）、`POST /api/shop/batch`（批量上下架/改价，未传字段不改）、`POST /api/shop/reset`（批量恢复默认，`origProdIds` 为空数组表示全部恢复）、`GET /api/shop/image?itemId=&origProdId=&cat=`（物品图；`img` 带不了请求头，前端在有 token 时追加 `&token=`）、`GET /api/shop/by-item?itemId=`（按物品 ID 查商城条目，供背包/插槽查看价格与上下架并定位商城搜索）。
+- **图片目录约定**：真实图标放 `data/gm/images/`，优先 `{item_id}.png`、回退 `{orig_prod_id}.png`；都没有时后端返回分类占位 SVG，页面已注明那是占位图、不是真实图标。从客户端提取的图标默认不进公开仓库（`.gitignore` 已排除该目录下实际图片、仅保留 `README.md`），放图规则见 [data/gm/images/README.md](data/gm/images/README.md)。
+- **未验证**：真实客户端退出重进商城后看到新目录、占位图与真实图标的实际切换、放入真实图标后是否需重启才生效，均未实机验证（见 docs/gm-shop.md 未验证清单）。
+
 ## 存档 bnb.db
 
 - SQLite 单文件，表结构（`players`、`market_listing`）与原版 Exposed 建表逐列兼容，**旧版 `bnb.db` 可直接续用**，放仓库根（或改 `database.path`）即可。

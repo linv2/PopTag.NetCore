@@ -7,6 +7,8 @@ using BnbEmu.Server.Gm;
 using BnbEmu.Server.Handlers;
 using BnbEmu.Server.Networking;
 using BnbEmu.Server.Packets;
+using BnbEmu.Server.Packets.Room;
+using BnbEmu.Server.Packets.Shop;
 using BnbEmu.Server.Packets.User;
 using BnbEmu.Server.Persistence;
 using BnbEmu.Server.Protocol;
@@ -68,6 +70,14 @@ public static class Program
         builder.Services.AddSingleton<IPassportAccountProvider>(sp =>
             new PlayerPassportAccountProvider(sp.GetRequiredService<PlayerService>()));
 
+        // GM 商城维护：覆盖层与玩家档案同库（shop_item_overrides 新表，旧档兼容）。
+        builder.Services.AddSingleton(sp => new SqliteShopOverrideStore(
+            sp.GetRequiredService<AppConfig>(),
+            sp.GetService<ILogger<SqliteShopOverrideStore>>()));
+        builder.Services.AddSingleton(sp => new GmShopService(
+            sp.GetRequiredService<SqliteShopOverrideStore>(),
+            logger: sp.GetService<ILogger<GmShopService>>()));
+
         // GM 控制台：业务层注入在线钩子（会话/房间/公告广播，见 CreateGmOnlineHooks）。
         builder.Services.AddSingleton(sp => new GmService(
             sp.GetRequiredService<PlayerService>(),
@@ -75,7 +85,8 @@ public static class Program
             logger: sp.GetService<ILogger<GmService>>()));
         builder.Services.AddSingleton(sp => new GmHttpServer(
             sp.GetRequiredService<GmService>(),
-            logger: sp.GetService<ILogger<GmHttpServer>>()));
+            logger: sp.GetService<ILogger<GmHttpServer>>(),
+            shopService: sp.GetRequiredService<GmShopService>()));
 
         builder.Services.AddSingleton<BattleUdpBridge>();
         builder.Services.AddSingleton<TcpGameServer>();
@@ -98,7 +109,11 @@ public static class Program
         var players = host.Services.GetRequiredService<PlayerService>();
         var market = host.Services.GetRequiredService<MarketService>();
         var marketStore = host.Services.GetRequiredService<SqliteMarketListingStore>();
+        var shopOverrideStore = host.Services.GetRequiredService<SqliteShopOverrideStore>();
         var gmServer = host.Services.GetRequiredService<GmHttpServer>();
+
+        // 商城覆盖层先行套用：监听启动前目录快照即为生效价/上下架状态。
+        host.Services.GetRequiredService<GmShopService>().ApplyPersistedOverrides();
 
         // 业务服务装配进 GameContext（含断线离房回调 OnSessionDisconnected → Room.LeaveIfMember），
         // 必须在监听启动与 handler 注册前完成，handler 构造/运行均依赖 game.Players/Market。
@@ -147,6 +162,7 @@ public static class Program
             game.Executor.Stop(TimeSpan.FromSeconds(5));
             players.Shutdown();
             marketStore.Dispose();
+            shopOverrideStore.Dispose();
             logger.LogInformation("BnbEmu .NET 服务端已停止");
         }
     }
@@ -177,8 +193,21 @@ public static class Program
             .ToArray(),
         SyncGold = profile => PostToPlayerSessions(game, profile, session =>
             session.Send(new UserDynamicInfoValuePacket(Value: profile.Lucci))),
+        // Cash 同步走 op201（与购买/充值/进商城同包，客户端 Cash 唯一写入点）。
+        SyncCash = profile => PostToPlayerSessions(game, profile, session =>
+            session.Send(new CashBalancePacket(Cash: profile.Cash))),
         SyncLevel = profile => PostToPlayerSessions(game, profile, session =>
             session.Send(UserDynamicInfoPacket.FromDomain(profile))),
+        // 角色同步走 op20 档案快照（Bomber 字段）；在房间时另广播 op105 槽位角色
+        // （与聊天命令 !char 的 ForceSetCurrentBomber 先例一致）。
+        SyncCharacter = profile => PostToPlayerSessions(game, profile, session =>
+        {
+            session.Send(UserDynamicInfoPacket.FromDomain(profile));
+            if (RoomSlotOf(session, profile) is { } found)
+            {
+                found.Room.BC(new SlotBomberPacket(found.Slot, profile.Bomber));
+            }
+        }),
         SyncInventory = profile => PostToPlayerSessions(game, profile, session =>
         {
             // 与进频道握手同序：op413 背包等级 → op198 全量清单（双份）→ op413 再钳等级。
@@ -187,6 +216,8 @@ public static class Program
                 new UserInventoryInfoPacket(),
                 new UserInventoryPacket(Inventories: [entries, entries]),
                 new UserInventoryInfoPacket());
+            // 换装后房间槽位外观不会自动重绘，广播 op100 触发（与 ChangeEquipHandler 一致）。
+            BroadcastRoomAppearance(session, profile);
         }),
         BroadcastNotice = text =>
         {
@@ -210,6 +241,42 @@ public static class Program
             return targets.Count;
         },
     };
+
+    /// <summary>
+    /// 会话在房间内时广播 op100 SetPlayer 刷新该槽位外观（换装/换角后）。
+    /// 须在游戏线程调用（PostToPlayerSessions 的动作内）。
+    /// </summary>
+    private static void BroadcastRoomAppearance(ClientSession session, PlayerProfile profile)
+    {
+        if (RoomSlotOf(session, profile) is { } found)
+        {
+            found.Room.BC(SetPlayerPacket.FromDomain(
+                slotId: found.Slot,
+                slot: HandlerSupport.Meta(found.Room.Slots[found.Slot]),
+                player: profile));
+        }
+    }
+
+    /// <summary>会话所在房间与槽位下标（不在房间返回 null）。须在游戏线程调用。</summary>
+    private static (Game.Room Room, int Slot)? RoomSlotOf(
+        ClientSession session, PlayerProfile profile)
+    {
+        if (session.Room is not Game.Room room)
+        {
+            return null;
+        }
+
+        for (var i = 0; i < room.Slots.Length; i++)
+        {
+            if (ReferenceEquals(room.Slots[i].HumanClient, session)
+                || room.Slots[i].HumanUserId == profile.UserId)
+            {
+                return (room, i);
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>把同步动作投递给该玩家全部在线会话（游戏线程执行）；无在线会话返回 false。</summary>
     private static bool PostToPlayerSessions(

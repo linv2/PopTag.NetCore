@@ -5,42 +5,341 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>泡泡堂 GM 控制台</title>
 <style>
-  body{font-family:system-ui,"Microsoft YaHei",sans-serif;margin:0;background:#f4f6f9;color:#222}
-  header{background:#2b579a;color:#fff;padding:12px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-  header h1{font-size:18px;margin:0}
-  main{padding:16px 20px;display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
-  @media(max-width:900px){main{grid-template-columns:1fr}}
-  .card{background:#fff;border:1px solid #dde3ea;border-radius:8px;padding:14px;margin-bottom:16px}
-  .card h2{font-size:15px;margin:0 0 10px}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{padding:5px 6px;border-bottom:1px solid #eef1f5;text-align:left}
-  tr.sel{background:#e8f0fe}
+  /* ===== 泡泡堂明快游戏风：天空蓝 + 奶油色、圆角卡片、柔和阴影 =====
+     人物面板/装备插槽/背包网格沿用同一套变量与卡片/徽标/价格牌样式。 */
+  :root{
+    --sky:#38b6e8; --sky-deep:#1779b8; --sky-soft:#dff2fc; --sky-line:#b7e2f5;
+    --cream:#fff6e3; --paper:#fffdf6; --ink:#274b63; --muted:#6d8aa0;
+    --gold:#ffb52e; --gold-soft:#ffd968; --coral:#ff7a6b; --mint:#2fbf8f;
+    --shadow:0 6px 18px rgba(23,121,184,.14),0 2px 5px rgba(23,121,184,.10);
+    --shadow-lift:0 14px 28px rgba(23,121,184,.20),0 4px 10px rgba(23,121,184,.12);
+  }
+  *{box-sizing:border-box}
+  body{
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    margin:0;color:var(--ink);min-height:100vh;
+    background:
+      radial-gradient(circle at 8% 12%,rgba(255,255,255,.85) 0 26px,rgba(255,255,255,.25) 27px 40px,transparent 41px),
+      radial-gradient(circle at 92% 6%,rgba(255,255,255,.8) 0 18px,rgba(255,255,255,.22) 19px 30px,transparent 31px),
+      radial-gradient(circle at 85% 78%,rgba(255,255,255,.55) 0 34px,rgba(255,255,255,.18) 35px 52px,transparent 53px),
+      radial-gradient(circle at 4% 88%,rgba(255,255,255,.5) 0 20px,rgba(255,255,255,.16) 21px 32px,transparent 33px),
+      linear-gradient(180deg,#aee3fa 0,#d8f2fd 240px,#fdf3da 720px,#fff8ea 100%);
+    background-attachment:fixed;
+  }
+  /* 顶栏：天空蓝横幅 + 泡泡装饰 */
+  header{
+    position:relative;overflow:hidden;display:flex;gap:14px;align-items:center;flex-wrap:wrap;
+    padding:16px 24px;color:#fff;
+    background:linear-gradient(180deg,#5cc8f2,#2ea6e0 55%,#1d8fd0);
+    border-bottom:4px solid #fff3cf;box-shadow:0 6px 18px rgba(23,121,184,.28);
+  }
+  header::before,header::after{content:"";position:absolute;border-radius:50%;
+    background:radial-gradient(circle at 32% 30%,rgba(255,255,255,.95),rgba(255,255,255,.18) 62%,rgba(255,255,255,.05));
+    border:2px solid rgba(255,255,255,.55);pointer-events:none}
+  header::before{width:110px;height:110px;right:12%;top:-58px}
+  header::after{width:64px;height:64px;right:4%;bottom:-38px}
+  header>*{position:relative;z-index:1}
+  .logo{flex:0 0 auto;width:46px;height:46px;border-radius:50%;position:relative;
+    background:radial-gradient(circle at 32% 28%,#fff 0 18%,#bdeaff 34%,#57c3f0 68%,#1d8fd0);
+    border:3px solid rgba(255,255,255,.9);box-shadow:var(--shadow)}
+  .logo::before,.logo::after{content:"";position:absolute;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#fff,#a8e2fa 70%);border:2px solid rgba(255,255,255,.9)}
+  .logo::before{width:18px;height:18px;right:-12px;top:-7px}
+  .logo::after{width:12px;height:12px;left:-9px;bottom:-4px}
+  .brand{display:flex;flex-direction:column;gap:1px}
+  header h1{font-size:23px;margin:0;letter-spacing:2px;font-weight:800;
+    text-shadow:0 2px 0 rgba(13,92,143,.45),0 4px 10px rgba(13,92,143,.35)}
+  .brand small{font-size:12px;color:#eaf7ff;letter-spacing:1px}
+  #status{background:rgba(255,255,255,.22);border:1.5px solid rgba(255,255,255,.65);
+    color:#fff;border-radius:999px;padding:4px 14px;font-size:12.5px}
+  .token-box{display:flex;gap:8px;align-items:center;font-size:13px;
+    background:rgba(255,255,255,.22);border:1.5px solid rgba(255,255,255,.55);
+    border-radius:999px;padding:4px 6px 4px 14px}
+  .token-box input{border:0;box-shadow:none;background:rgba(255,255,255,.92)}
+  main{max-width:1460px;margin:0 auto;padding:20px 22px 4px;
+    display:grid;grid-template-columns:438px 1fr;gap:18px;align-items:start}
+  .card{background:var(--paper);border:2px solid var(--sky-line);border-radius:20px;
+    padding:16px 18px;margin-bottom:18px;box-shadow:var(--shadow);overflow-x:auto}
+  .card h2,.shop h2{display:flex;align-items:center;gap:9px;font-size:16.5px;margin:0 0 12px;
+    color:var(--sky-deep);letter-spacing:1px}
+  .card h2::before,.shop h2::before{content:"";flex:0 0 auto;width:15px;height:15px;border-radius:50%;
+    background:radial-gradient(circle at 32% 28%,#fff 0 22%,#8fd8f7 45%,var(--sky));
+    border:2px solid #fff;box-shadow:0 2px 5px rgba(23,121,184,.35)}
+  .card h2 .muted{font-weight:400;letter-spacing:0}
+  table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+  th{background:var(--sky-soft);color:var(--sky-deep);font-weight:700;text-align:left;
+    padding:7px 9px;white-space:nowrap}
+  th:first-child{border-radius:10px 0 0 10px} th:last-child{border-radius:0 10px 10px 0}
+  td{padding:7px 9px;border-bottom:1.5px dashed #e3eef4;text-align:left;vertical-align:middle}
+  tbody tr{transition:background .15s}
+  tbody tr:hover{background:#fff6e3}
+  tr.sel{background:#ffeec4!important}
   tr.clickable{cursor:pointer}
-  input,select{padding:5px 8px;border:1px solid #c4cdd8;border-radius:5px;font-size:13px}
-  button{padding:5px 12px;border:0;border-radius:5px;background:#2b579a;color:#fff;cursor:pointer;font-size:13px}
-  button.danger{background:#c0392b}
-  button.ghost{background:#e8edf3;color:#234}
-  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
-  .muted{color:#778;font-size:12px}
-  #msg{white-space:pre-wrap;font-size:13px}
-  .on{color:#1a8f3c;font-weight:600}
+  .pill-on,.pill-off{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}
+  .pill-on{background:#dcf7ec;color:#12805c}
+  .pill-on::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;
+    background:var(--mint);margin-right:5px;vertical-align:1px}
+  .pill-off{background:#eef3f6;color:#93a9b8}
+  .slot-badge{display:inline-block;background:var(--cream);border:1.5px solid #f3d9a4;color:#8a5d00;
+    border-radius:8px;padding:1px 8px;font-size:12px}
+  #detail,#rooms,#msg{background:linear-gradient(180deg,#f2fbff,#fffaf0);
+    border:1.5px solid var(--sky-line);border-radius:14px;padding:10px 13px;
+    font-size:13px;line-height:1.7;color:var(--ink)}
+  #msg{white-space:pre-wrap;word-break:break-all}
+  .room-line{padding:3px 0;border-bottom:1.5px dashed #e3eef4}
+  .room-line:last-child{border-bottom:0}
+  input,select{font:inherit;font-size:13.5px;color:var(--ink);background:#fff;
+    padding:7px 12px;border:2px solid var(--sky-line);border-radius:12px;
+    box-shadow:inset 0 2px 4px rgba(23,121,184,.07);outline:none;transition:border-color .15s,box-shadow .15s}
+  input:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(255,181,46,.28)}
+  input[type=checkbox]{width:17px;height:17px;accent-color:var(--sky-deep);cursor:pointer;
+    box-shadow:none;padding:0;vertical-align:-3px}
+  button{font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;color:#fff;
+    padding:7px 16px;border:0;border-radius:999px;
+    background:linear-gradient(180deg,#5cc8f2,#2498d8);
+    box-shadow:0 3px 0 #146c9f,0 6px 12px rgba(23,121,184,.22);
+    transition:transform .12s,box-shadow .12s,filter .12s}
+  button:hover{filter:brightness(1.06);transform:translateY(-1px)}
+  button:active{transform:translateY(2px);box-shadow:0 1px 0 #146c9f}
+  button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid rgba(255,181,46,.65);outline-offset:1px}
+  button.danger{background:linear-gradient(180deg,#ffa08f,#f56a58);box-shadow:0 3px 0 #c44a3a,0 6px 12px rgba(245,106,88,.25)}
+  button.ghost{background:linear-gradient(180deg,#fff,#fdf1d7);color:var(--sky-deep);
+    border:2px solid var(--sky-line);box-shadow:0 3px 0 #c9e4f2;padding:5px 14px}
+  button.gold{background:linear-gradient(180deg,var(--gold-soft),var(--gold));color:#6b4300;
+    box-shadow:0 3px 0 #d18a06,0 6px 12px rgba(255,181,46,.32)}
+  button:disabled{opacity:.45;cursor:not-allowed;transform:none;filter:grayscale(.3)}
+  .row{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:9px 0}
+  .row label{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+  .muted{color:var(--muted);font-size:12.5px;line-height:1.65}
+  .on{color:#12805c;font-weight:700}
+  /* 保存成功提示：底部浮出小气泡，克制动效 */
+  #toast{position:fixed;left:50%;bottom:28px;z-index:50;max-width:min(92vw,560px);
+    transform:translate(-50%,18px);opacity:0;pointer-events:none;
+    background:linear-gradient(180deg,#3ed3a2,#22b483);color:#fff;font-weight:700;font-size:14px;
+    border:2.5px solid #fff;border-radius:999px;padding:10px 22px 10px 16px;
+    box-shadow:0 14px 30px rgba(18,128,92,.35);transition:transform .28s ease,opacity .28s ease;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #toast::before{content:"✓";display:inline-flex;align-items:center;justify-content:center;
+    width:20px;height:20px;margin-right:9px;border-radius:50%;background:#fff;color:#12805c;
+    font-size:13px;vertical-align:-4px}
+  #toast.show{transform:translate(-50%,0);opacity:1}
+  /* ===== 商城维护：奶油色商城面板 + 客户端式分类标签 + 物品卡片 ===== */
+  .shop-wrap{max-width:1460px;margin:0 auto;padding:2px 22px 26px}
+  .shop{background:linear-gradient(180deg,#fffaf0,#fff3da 130px,#fdf8ec);
+    border:2.5px solid #f3d9a4;border-radius:24px;padding:18px 20px 20px;box-shadow:var(--shadow-lift)}
+  .shop h2{font-size:20px;margin:0;color:#b96f00}
+  .shop-head{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+  .shop-summary{background:#fff;border:1.5px solid #f3d9a4;color:#8a5d00;font-size:13px;font-weight:700;
+    border-radius:999px;padding:4px 14px}
+  .shop-note{background:rgba(255,255,255,.65);border:1.5px dashed #ecc987;border-radius:12px;
+    padding:7px 12px;color:#8a6d3b}
+  .shop-tabs{display:flex;gap:8px;overflow-x:auto;padding:12px 4px 10px;scrollbar-width:thin;
+    scrollbar-color:#f0c97a transparent}
+  .shop-tabs::-webkit-scrollbar{height:6px}
+  .shop-tabs::-webkit-scrollbar-thumb{background:#f0c97a;border-radius:99px}
+  .shop-tab{flex:0 0 auto;position:relative;background:linear-gradient(180deg,#fff,#eaf6fd);
+    color:var(--sky-deep);border:2px solid var(--sky-line);border-radius:14px 14px 14px 4px;
+    padding:7px 16px;white-space:nowrap;box-shadow:0 3px 0 #c9e4f2}
+  .shop-tab:hover{transform:translateY(-2px)}
+  .shop-tab.active{background:linear-gradient(180deg,var(--gold-soft),var(--gold));color:#6b4300;
+    border-color:#e79c0d;box-shadow:0 4px 0 #c47f04,0 8px 16px rgba(255,181,46,.35);transform:translateY(-2px)}
+  .shop-tab .cnt{background:rgba(23,121,184,.12);border-radius:999px;padding:0 8px;
+    font-size:12px;margin-left:7px;font-weight:700}
+  .shop-tab.active .cnt{background:rgba(255,255,255,.55)}
+  .shop-tab .mod{color:#e05252;font-size:12px;margin-left:6px;font-weight:700}
+  .shop-tools{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:9px 0;
+    background:rgba(255,255,255,.72);border:1.5px solid #f0dfba;border-radius:16px;padding:10px 12px}
+  .shop-tools label{font-size:13px;display:flex;gap:5px;align-items:center;color:var(--ink)}
+  .shop-msg{white-space:pre-wrap;font-size:13.5px;background:#e9fbf3;border:1.5px dashed #8fdabb;
+    color:#0f6b4c;border-radius:14px;padding:9px 13px;margin:10px 0;min-height:20px;line-height:1.6}
+  .shop-msg.err{background:#fff0ed;border-color:#ffb3a7;color:#b23a2a}
+  .shop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:15px;margin-top:12px}
+  .shop-item{background:linear-gradient(180deg,#fff,#fffaf0);border:2px solid var(--sky-line);
+    border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:7px;box-shadow:var(--shadow);
+    transition:transform .16s ease,box-shadow .16s ease,border-color .16s}
+  .shop-item:hover{transform:translateY(-4px);box-shadow:var(--shadow-lift);border-color:#8fd8f7}
+  .shop-item.unlisted{background:linear-gradient(180deg,#f7fafc,#f1f5f7);border-color:#d8e4ec}
+  .shop-item.unlisted .img-box img{filter:grayscale(.85);opacity:.65}
+  .shop-item .top{display:flex;gap:10px;align-items:flex-start}
+  .shop-item .top>input[type=checkbox]{margin-top:4px;flex:0 0 auto}
+  .img-box{flex:0 0 auto;width:78px;height:78px;border-radius:16px;display:flex;align-items:center;justify-content:center;
+    background:
+      radial-gradient(circle at 28% 24%,rgba(255,255,255,.95) 0 16%,transparent 42%),
+      linear-gradient(160deg,#cdeffb,#8fd8f7 58%,#5cc8f2);
+    border:2px solid #fff;box-shadow:inset 0 0 0 2px var(--sky-line),0 4px 10px rgba(23,121,184,.18)}
+  .img-box img{width:64px;height:64px;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(13,92,143,.28))}
+  .shop-item .name{font-size:15px;font-weight:800;color:var(--ink);line-height:1.35;word-break:break-all}
+  .shop-item .meta{font-size:12px;color:var(--muted);line-height:1.55;word-break:break-all}
+  .badge{display:inline-block;font-size:11.5px;font-weight:800;border-radius:999px;
+    padding:2px 10px;margin:4px 5px 0 0;vertical-align:1px}
+  .badge::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;
+    background:currentColor;margin-right:5px;vertical-align:1px}
+  .badge.listed{background:#dcf7ec;color:#12805c;border:1.5px solid #9fe3c6}
+  .badge.off{background:#ffe9e5;color:#c44a3a;border:1.5px solid #ffc4b8}
+  .badge.modified{background:#fff0cf;color:#a86e00;border:1.5px solid #f3d9a4}
+  .price-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px}
+  .price{position:relative;display:inline-block;font-size:14.5px;font-weight:800;color:#6b4300;
+    background:linear-gradient(180deg,var(--gold-soft),var(--gold));
+    border:1.5px solid #e79c0d;border-radius:5px 999px 999px 5px;padding:3px 13px 3px 18px;
+    box-shadow:0 3px 7px rgba(255,181,46,.35)}
+  .price::before{content:"";position:absolute;left:6px;top:50%;transform:translateY(-50%);
+    width:6px;height:6px;border-radius:50%;background:#fffaf0;border:1.5px solid #d18a06}
+  .price.sub{font-size:12.5px;opacity:.82}
+  .shop-item .base{font-size:12px;color:#a3b8c6;text-decoration:line-through}
+  .shop-item .edit{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .shop-item .edit label{font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center}
+  .shop-item .edit input{width:80px;background:var(--cream);padding:5px 9px;border-radius:10px}
+  .shop-item .ops{display:flex;gap:7px;flex-wrap:wrap;margin-top:auto;padding-top:2px}
+  .shop-item .ops button{flex:1;padding:6px 4px;font-size:13px;white-space:nowrap}
+  /* 上下架开关：滑动小圆钮，状态即当前上下架 */
+  .shop-toggle{position:relative;padding-left:40px!important;background:linear-gradient(180deg,#fff,#eef3f6);
+    color:#7d97a9;border:2px solid #d8e4ec;box-shadow:0 3px 0 #d8e4ec}
+  .shop-toggle::before{content:"";position:absolute;left:8px;top:50%;transform:translateY(-50%);
+    width:25px;height:15px;border-radius:999px;background:#c3d3de;transition:background .18s}
+  .shop-toggle::after{content:"";position:absolute;left:10px;top:50%;transform:translateY(-50%);
+    width:11px;height:11px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);
+    transition:left .18s ease}
+  .shop-toggle.on{color:#12805c;border-color:#9fe3c6;background:linear-gradient(180deg,#f2fdf8,#dcf7ec);
+    box-shadow:0 3px 0 #9fe3c6}
+  .shop-toggle.on::before{background:var(--mint)}
+  .shop-toggle.on::after{left:20px}
+  .shop-empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:36px 0;font-size:14.5px;
+    background:rgba(255,255,255,.6);border:1.5px dashed #ecc987;border-radius:16px}
+  .shop-pager{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;
+    margin-top:16px;font-size:13.5px}
+  #shopPageInfo{background:#fff;border:1.5px solid #f0dfba;border-radius:999px;padding:5px 16px;font-weight:700;color:#8a5d00}
+
+  /* ===== 二期：人物面板 / 装备插槽 / 背包网格 ===== */
+  .account-main{font-weight:800;line-height:1.35}
+  .account-sub{color:var(--muted);font-size:11.5px;line-height:1.35;word-break:break-all}
+  .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .char-hero{display:flex;gap:16px;align-items:center;flex-wrap:wrap;
+    background:linear-gradient(160deg,#e8f7ff,#fff6e3 78%);border:2px solid var(--sky-line);
+    border-radius:18px;padding:16px;box-shadow:inset 0 2px 0 rgba(255,255,255,.9)}
+  .char-avatar{flex:0 0 auto;width:92px;height:92px;border-radius:50%;display:flex;
+    align-items:center;justify-content:center;font-size:38px;font-weight:800;color:var(--sky-deep);
+    background:radial-gradient(circle at 30% 24%,#fff 0 18%,#bdeaff 38%,#57c3f0 74%,#1d8fd0);
+    border:3.5px solid #fff;box-shadow:var(--shadow);text-shadow:0 1px 0 rgba(255,255,255,.7)}
+  .char-hero .who{min-width:180px;flex:1}
+  .char-hero .char-name{font-size:23px;font-weight:800;line-height:1.25;word-break:break-all}
+  .char-hero .role-line{font-size:14px;color:var(--sky-deep);font-weight:700;margin-top:3px}
+  .char-hero .sub-line{font-size:12.5px;color:var(--muted);margin-top:4px;line-height:1.6;word-break:break-all}
+  .stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:13px}
+  .stat{background:#fff;border:2px solid var(--sky-line);border-radius:15px;padding:9px 12px;
+    box-shadow:0 3px 8px rgba(23,121,184,.09)}
+  .stat .k{font-size:12px;color:var(--muted);font-weight:700;letter-spacing:1px}
+  .stat .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.3;word-break:break-all}
+  .stat.lucci{border-color:#f3d9a4;background:linear-gradient(180deg,#fffdf4,#fff3da)}
+  .stat.lucci .v{color:#a86e00}
+  .stat.cash{border-color:#9fe3c6;background:linear-gradient(180deg,#f4fdf9,#e2f8ee)}
+  .stat.cash .v{color:#12805c}
+  .edit-grid{display:flex;flex-wrap:wrap;gap:10px;margin-top:13px}
+  .edit-box{display:flex;gap:7px;align-items:center;flex-wrap:wrap;background:var(--cream);
+    border:1.5px solid #f0dfba;border-radius:14px;padding:8px 11px}
+  .edit-box label{font-size:13px;color:var(--muted);display:flex;gap:5px;align-items:center}
+  .edit-box input{width:96px;background:#fff}
+  .edit-box input.small{width:62px}
+  .edit-box select{max-width:190px}
+  .card-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .card-head h2{margin:0}
+  .empty-note{text-align:center;color:var(--muted);padding:26px 12px;font-size:14px;
+    background:rgba(255,255,255,.65);border:1.5px dashed var(--sky-line);border-radius:16px;line-height:1.7}
+  .equip-group{margin-bottom:14px}
+  .equip-group:last-child{margin-bottom:0}
+  .equip-group-head{display:flex;gap:8px;align-items:center;margin:0 0 9px;font-size:14.5px;
+    color:var(--sky-deep);font-weight:800}
+  .equip-group-head .cnt{background:var(--sky-soft);border-radius:999px;padding:0 9px;
+    font-size:12px;font-weight:700}
+  .slot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:11px}
+  .slot-cell,.bag-cell{position:relative;background:linear-gradient(180deg,#fff,#fffaf0);
+    border:2px solid var(--sky-line);border-radius:16px;padding:10px;display:flex;
+    flex-direction:column;gap:6px;box-shadow:0 4px 10px rgba(23,121,184,.10);
+    transition:transform .16s ease,box-shadow .16s ease,border-color .16s}
+  .slot-cell:hover,.bag-cell:hover{transform:translateY(-3px);box-shadow:var(--shadow-lift);border-color:#8fd8f7}
+  .slot-cell{border-color:#f3d9a4;background:linear-gradient(180deg,#fffdf4,#fff3da)}
+  .cell-img{position:relative;height:76px;border-radius:13px;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 28% 24%,rgba(255,255,255,.95) 0 16%,transparent 42%),
+      linear-gradient(160deg,#cdeffb,#8fd8f7 58%,#5cc8f2);
+    border:2px solid #fff;box-shadow:inset 0 0 0 2px var(--sky-line)}
+  .cell-img img{width:62px;height:62px;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(13,92,143,.28))}
+  .count-badge{position:absolute;right:6px;bottom:6px;background:linear-gradient(180deg,var(--gold-soft),var(--gold));
+    color:#6b4300;font-weight:800;font-size:12.5px;border:1.5px solid #fff;border-radius:999px;
+    padding:1px 9px;box-shadow:0 3px 7px rgba(255,181,46,.4);font-variant-numeric:tabular-nums}
+  .cell-name{font-size:14px;font-weight:800;line-height:1.35;word-break:break-all}
+  .cell-meta{font-size:12px;color:var(--muted);line-height:1.55;word-break:break-all}
+  .cell-expire{font-size:12px;color:#b23a2a;font-weight:700}
+  .cell-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .cell-row label{font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center}
+  .cell-row input{width:64px;padding:5px 8px;border-radius:10px;background:var(--cream)}
+  .cell-ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:2px}
+  .cell-ops button{flex:1;padding:6px 4px;font-size:12.5px;white-space:nowrap}
+  .bag-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:12px}
+  .bag-note{background:rgba(255,255,255,.65);border:1.5px dashed var(--sky-line);border-radius:12px;
+    padding:7px 12px;margin-bottom:12px}
+  .shop-lookup{margin-top:14px;background:linear-gradient(180deg,#fffaf0,#fff3da);
+    border:2px solid #f3d9a4;border-radius:16px;padding:12px 14px}
+  .shop-lookup h3{margin:0 0 9px;font-size:15px;color:#b96f00}
+  .lookup-line{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:7px 0;
+    border-bottom:1.5px dashed #ecc987;font-size:13px}
+  .lookup-line:last-child{border-bottom:0}
+  .lookup-line .grow{flex:1;min-width:170px;line-height:1.55;word-break:break-all}
+  button.give-btn{background:linear-gradient(180deg,#3ed3a2,#22b483);
+    box-shadow:0 3px 0 #12805c,0 6px 12px rgba(47,191,143,.3)}
+  .shop-item .ops + .ops{margin-top:0}
+  @media(max-width:1180px){main{grid-template-columns:372px 1fr}}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  @media(max-width:640px){
+    header{padding:14px 16px;gap:10px}
+    header h1{font-size:20px}
+    .logo{width:38px;height:38px}
+    #status{order:5;width:100%;text-align:center}
+    .token-box{flex:1}.token-box input{flex:1;min-width:0}
+    main{padding:14px 12px 2px;gap:14px}
+    .shop-wrap{padding:2px 12px 20px}
+    .card{padding:13px 14px;border-radius:16px;margin-bottom:14px}
+    .shop{padding:14px 13px 16px;border-radius:20px}
+    table{font-size:12.5px} th,td{padding:6px 6px}
+    .shop-grid{grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:11px}
+    .img-box{width:60px;height:60px;border-radius:13px}
+    .img-box img{width:48px;height:48px}
+    .shop-item{padding:10px;border-radius:15px}
+    .shop-item .name{font-size:14px}
+    .shop-item .edit input{width:64px}
+    .shop-item .ops button{font-size:12px;padding:6px 2px}
+    .shop-toggle{padding-left:36px!important}
+    .shop-tools input[type=number]{flex:1;min-width:118px}
+    .stat-grid{grid-template-columns:repeat(2,1fr)}
+    .char-avatar{width:70px;height:70px;font-size:29px}
+    .char-hero .char-name{font-size:19px}
+    .bag-grid{grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:10px}
+    .slot-grid{grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:10px}
+    .cell-img{height:64px}.cell-img img{width:52px;height:52px}
+    .edit-box{flex:1}.edit-box input{flex:1;min-width:70px}
+    #toast{bottom:18px;font-size:13px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *,*::before,*::after{transition:none!important;animation:none!important}
+    .shop-item:hover,.shop-tab:hover,.slot-cell:hover,.bag-cell:hover,button:hover{transform:none}
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>泡泡堂 GM 控制台</h1>
-  <span id="status" class="muted" style="color:#dbe7f7">加载中…</span>
+  <span class="logo" aria-hidden="true"></span>
+  <div class="brand"><h1>泡泡堂 GM 控制台</h1><small>人物 · 装备 · 背包 · 商城，一站维护</small></div>
+  <span id="status">加载中…</span>
   <span style="flex:1"></span>
-  <label style="font-size:13px">Token <input id="token" type="password" placeholder="无 token 可留空" size="18"></label>
+  <label class="token-box">Token <input id="token" type="password" placeholder="无 token 可留空" size="18"></label>
   <button class="ghost" onclick="saveToken()">保存</button>
   <button class="ghost" onclick="refreshAll()">刷新</button>
 </header>
 <main>
   <section>
     <div class="card">
-      <h2>账号列表</h2>
-      <table><thead><tr><th>账号</th><th>角色名</th><th>等级</th><th>金币</th><th>在线</th></tr></thead>
+      <h2>人物列表</h2>
+      <table><thead><tr><th>人物</th><th>等级</th><th>Lucci</th><th>Cash</th><th>角色</th><th>状态</th></tr></thead>
       <tbody id="accounts"></tbody></table>
+      <div class="muted" style="margin-top:9px">点一行选中人物，右侧可改等级/经验、Lucci、Cash 与当前角色，并管理装备插槽和背包。</div>
     </div>
     <div class="card">
       <h2>房间状态</h2>
@@ -53,23 +352,52 @@
   </section>
   <section>
     <div class="card">
-      <h2>账号详情 <span id="detailTitle" class="muted">（点左侧账号）</span></h2>
-      <div id="detail" class="muted">未选择</div>
-      <div class="row">
-        <label>金币 <input id="gold" type="number" style="width:110px"></label>
-        <button onclick="setGold()">改金币</button>
-        <label>等级 <input id="level" type="number" style="width:60px"></label>
-        <button onclick="setLevel()">改等级</button>
-        <button class="danger" onclick="clearBag()">清背包（保留装备）</button>
+      <h2>人物管理 <span id="detailTitle" class="muted">（点左侧人物）</span></h2>
+      <div id="charPanel"><div class="empty-note">未选择人物<br>从左侧人物列表点选后，这里展示角色与等级/经验/Lucci/Cash 编辑。</div></div>
+      <div class="edit-grid">
+        <div class="edit-box">
+          <label>等级 <input id="level" class="small" type="number" min="1" max="99"></label>
+          <label>经验 <input id="exp" type="number" min="0"></label>
+          <button onclick="setLevel()">改等级/经验</button>
+        </div>
+        <div class="edit-box">
+          <label>Lucci 金币 <input id="gold" type="number" min="0"></label>
+          <button class="gold" onclick="setGold()">改 Lucci</button>
+        </div>
+        <div class="edit-box">
+          <label>Cash 点券 <input id="cash" type="number" min="0"></label>
+          <button onclick="setCash()">改 Cash</button>
+        </div>
+        <div class="edit-box">
+          <label>当前角色 <select id="character"></select></label>
+          <button onclick="setCharacter()">改角色</button>
+        </div>
       </div>
       <div class="row">
         <label>物品ID <input id="giveId" type="number" style="width:100px"></label>
-        <label>数量 <input id="giveCount" type="number" value="1" style="width:60px"></label>
+        <label>数量 <input id="giveCount" type="number" value="1" min="1" style="width:60px"></label>
         <select id="giveMode"><option value="add">累加</option><option value="set">设为</option></select>
         <button onclick="giveItem()">发物品</button>
+        <span class="muted">也可去下方商城卡片点「发给当前人物」，或在物品搜索里填入发放。</span>
       </div>
-      <table><thead><tr><th>物品ID</th><th>名称</th><th>数量</th><th>装备槽</th><th></th></tr></thead>
-      <tbody id="inventory"></tbody></table>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>装备插槽</h2>
+        <span id="slotSummary" class="muted">未选择人物</span>
+      </div>
+      <div id="slots"><div class="empty-note">选中人物后，这里按装备大类分组展示已穿戴物品，可一键卸下回背包。</div></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>背包</h2>
+        <span id="bagSummary" class="muted">未选择人物</span>
+        <span style="flex:1"></span>
+        <button class="danger" onclick="clearBag()">清背包（保留装备）</button>
+      </div>
+      <div class="muted bag-note">背包格像客户端一样展示图标与数量徽标；无真实图标时为后端分类占位图，并非真实图标。穿戴槽位号可改（默认子槽待实机校准），改数量填 0 即删除该条目。</div>
+      <div id="bag"><div class="empty-note">选中人物后，这里以背包格展示未穿戴物品，可改数量、穿戴、删除或查看商城条目。</div></div>
+      <div id="shopLookup"></div>
     </div>
     <div class="card">
       <h2>物品搜索</h2>
@@ -86,8 +414,58 @@
     <div class="card"><h2>操作结果</h2><div id="msg" class="muted">—</div></div>
   </section>
 </main>
+<section class="shop-wrap">
+  <div class="shop">
+    <div class="shop-head">
+      <h2>商城维护</h2>
+      <span id="shopSummary" class="shop-summary">加载中…</span>
+      <span style="flex:1"></span>
+      <button class="ghost" id="shopReload" type="button">刷新商城</button>
+    </div>
+    <div class="muted shop-note">改价 / 上下架保存后即热更新目录；已在商城内的玩家需退出重进商城才看到新目录。卡片图片在无真实图标时为后端返回的分类占位图，并非真实图标（真实图标放法见 data/gm/images/README.md）。</div>
+    <nav id="shopTabs" class="shop-tabs" aria-label="商城分类"></nav>
+    <div class="shop-tools">
+      <input id="shopQ" type="text" placeholder="搜索名称或 ID" style="flex:1;min-width:160px">
+      <select id="shopListed">
+        <option value="all">全部状态</option>
+        <option value="listed">仅上架</option>
+        <option value="unlisted">仅下架</option>
+      </select>
+      <label><input id="shopModifiedOnly" type="checkbox"> 只看已修改</label>
+      <select id="shopSize">
+        <option value="24">每页 24</option>
+        <option value="48" selected>每页 48</option>
+        <option value="96">每页 96</option>
+      </select>
+      <button class="gold" id="shopSearch" type="button">搜索</button>
+    </div>
+    <div class="shop-tools">
+      <label><input id="shopSelectPage" type="checkbox"> 全选本页</label>
+      <span id="shopSelectedInfo" class="muted">已勾选 0 件</span>
+      <button class="ghost" id="shopClearSel" type="button">清空勾选</button>
+      <button id="shopBatchList" type="button">批量上架</button>
+      <button id="shopBatchUnlist" type="button">批量下架</button>
+      <input id="shopBatchPrice1" type="number" min="0" step="1" placeholder="批量价1（空=不改）" style="width:150px">
+      <input id="shopBatchPrice2" type="number" min="0" step="1" placeholder="批量价2（空=不改）" style="width:150px">
+      <button id="shopBatchPrice" type="button">批量改价</button>
+      <button class="ghost" id="shopBatchReset" type="button">勾选恢复默认</button>
+      <span style="flex:1"></span>
+      <button class="danger" id="shopResetAll" type="button">全部恢复默认</button>
+    </div>
+    <div id="shopMsg" class="shop-msg">—</div>
+    <div id="shopGrid" class="shop-grid"></div>
+    <div class="shop-pager">
+      <button class="ghost" id="shopPrev" type="button">上一页</button>
+      <span id="shopPageInfo">—</span>
+      <button class="ghost" id="shopNext" type="button">下一页</button>
+    </div>
+  </div>
+</section>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
-let current = null, page = 1;
+let current = null, currentDetail = null, page = 1;
+let accountsCache = [];
+const characterNames = new Map(); // bomber 编号 -> 角色名，选中人物后由详情 characters 填充，供列表显示
 const $ = id => document.getElementById(id);
 $('token').value = localStorage.getItem('gmToken') || '';
 function saveToken(){ localStorage.setItem('gmToken', $('token').value.trim()); refreshAll(); }
@@ -98,51 +476,814 @@ async function api(path, opts){
   return data;
 }
 function show(o){ $('msg').textContent = typeof o === 'string' ? o : JSON.stringify(o, null, 2); }
-async function act(fn){ try{ const r = await fn(); show(r.message || r); await refreshAll(false); if(current) await selectAccount(current, false); }catch(e){ show('错误：'+e.message); } }
-async function refreshAll(clearMsg = true){
+function showToast(text){
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+// 后端数据一律经 createElement + textContent 上屏，不拼 HTML 字符串，防 XSS。
+function el(tag, cls, text){
+  const n = document.createElement(tag);
+  if(cls) n.className = cls;
+  if(text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
+// img 带不了 X-GM-Token 请求头，有 token 时改走查询参数追加到图片地址（并编码）。
+function imageSrc(url){
+  const token = $('token').value.trim();
+  if(!url || !token) return url || '';
+  return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
+}
+function itemImage(item, cls){
+  const box = el('div', cls || 'cell-img');
+  const img = el('img');
+  img.src = imageSrc(item.imageUrl);
+  img.alt = (item.name || '物品') + '（无真实图标时为分类占位图）';
+  img.title = '无真实图标时显示分类占位图，并非真实图标';
+  img.loading = 'lazy';
+  box.append(img);
+  return box;
+}
+function parseIntInput(input, label, min, max){
+  const v = String(input.value).trim();
+  const n = Number(v);
+  if(v === '' || !Number.isInteger(n) || n < min || (max !== undefined && n > max))
+    throw new Error(label + '须为 ' + min + (max !== undefined ? '~' + max : ' 以上') + '的整数');
+  return n;
+}
+// 写操作统一入口：成功后刷新列表/房间与当前人物详情（插槽/背包随之更新），并弹成功气泡。
+// 商城目录不随人物操作变化，不在这里重拉，避免打断商城浏览位置。
+async function act(fn){
+  try{
+    const r = await fn();
+    show(r.message || r);
+    showToast(r.message || '操作成功');
+    await refreshAll(false, false);
+    if(current) await selectAccount(current, false);
+  }catch(e){ show('错误：' + e.message); }
+}
+async function refreshAll(clearMsg = true, includeShop = true){
   try{
     const st = await api('/api/status');
     $('status').textContent = `账号 ${st.accounts} · 在线 ${st.online} · 房间 ${st.rooms} · 物品定义 ${st.items}`;
     const {accounts} = await api('/api/accounts');
-    $('accounts').innerHTML = accounts.map(a =>
-      `<tr class="clickable ${a.accountKey===current?'sel':''}" onclick="selectAccount('${a.accountKey}')">
-       <td>${a.username}</td><td>${a.charName}</td><td>${a.level}</td><td>${a.gold}</td>
-       <td class="${a.online?'on':''}">${a.online?'在线':'—'}</td></tr>`).join('');
+    accountsCache = accounts || [];
+    renderAccounts();
     const room = await api('/api/room');
-    $('rooms').innerHTML = room.rooms.length ? room.rooms.map(r =>
-      `#${r.roomId} ${r.name} ${r.players}/${r.maxPlayers} ${r.isPlaying?'对局中':'等待'} map=${r.mapId}`).join('<br>')
-      : '当前没有房间';
+    const roomsBox = $('rooms');
+    roomsBox.replaceChildren();
+    if(room.rooms && room.rooms.length){
+      for(const r of room.rooms)
+        roomsBox.append(el('div', 'room-line',
+          `#${r.roomId} ${r.name} · ${r.players}/${r.maxPlayers} 人 · ${r.isPlaying ? '对局中' : '等待中'} · 地图 ${r.mapId}`));
+    }else{
+      roomsBox.textContent = '当前没有房间';
+    }
     if(clearMsg) show('已刷新');
-  }catch(e){ show('错误：'+e.message); }
+  }catch(e){ show('错误：' + e.message); }
+  if(includeShop) loadShop(); // 商城区块独立刷新，失败只报在商城消息区，不影响上方人物/房间
+}
+function roleLabel(a){
+  if(a.bomberName) return a.bomberName;
+  const name = characterNames.get(a.bomber);
+  return name ? `${name}（${a.bomber}）` : `角色 ${a.bomber}`;
+}
+function renderAccounts(){
+  const tbody = $('accounts');
+  tbody.replaceChildren();
+  if(!accountsCache.length){
+    const tr = el('tr');
+    const td = el('td', 'muted', '暂无账号，登录游戏创建存档后刷新');
+    td.colSpan = 6;
+    tr.append(td);
+    tbody.append(tr);
+    return;
+  }
+  for(const a of accountsCache){
+    const tr = el('tr', 'clickable' + (a.accountKey === current ? ' sel' : ''));
+    tr.title = '选中该人物';
+    const who = el('td');
+    who.append(el('div', 'account-main', a.charName || a.username));
+    who.append(el('div', 'account-sub', a.username));
+    const state = el('td');
+    state.append(el('span', a.online ? 'pill-on' : 'pill-off', a.online ? '在线' : '离线'));
+    tr.append(who,
+      el('td', 'num', 'Lv' + a.level),
+      el('td', 'num', a.gold),
+      el('td', 'num', a.cash),
+      el('td', '', roleLabel(a)),
+      state);
+    tr.addEventListener('click', () => selectAccount(a.accountKey).catch(e => show('错误：' + e.message)));
+    tbody.append(tr);
+  }
 }
 async function selectAccount(key, clearMsg = true){
   current = key;
   const d = await api('/api/account?key=' + encodeURIComponent(key));
-  $('detailTitle').textContent = `${d.username}（${d.charName}，userId=${d.userId}，${d.online?'在线':'离线'}）`;
-  $('detail').textContent = `等级 ${d.level}（exp ${d.exp}）· 金币 ${d.gold} · 点券 ${d.cash} · 角色 ${d.bomber} · 胜/平/负 ${d.win}/${d.draw}/${d.lose} · 物品 ${d.inventory.length} 件`;
-  $('gold').value = d.gold; $('level').value = d.level;
-  $('inventory').innerHTML = d.inventory.map(e =>
-    `<tr><td>${e.itemId}</td><td>${e.name||''}</td><td>${e.count}</td><td>${e.equipped?e.equipSlot:'背包'}</td>
-     <td><button class="danger" onclick="deleteItem(${e.itemId})">删</button></td></tr>`).join('');
-  document.querySelectorAll('#accounts tr').forEach(tr => tr.classList.toggle('sel', tr.textContent.includes(d.username)));
+  currentDetail = d;
+  for(const c of d.characters || []) characterNames.set(c.value, c.name);
+  renderAccounts(); // 角色名缓存已填充，列表角色列与选中高亮一并更新
+  $('detailTitle').textContent =
+    `${d.username}（${d.charName}，userId=${d.userId}，${d.online ? '在线' : '离线'}）`;
+  renderCharacter(d);
+  $('gold').value = d.gold;
+  $('cash').value = d.cash;
+  $('level').value = d.level;
+  $('exp').value = d.exp;
+  const sel = $('character');
+  sel.replaceChildren();
+  const chars = (d.characters && d.characters.length)
+    ? d.characters : [{value: d.bomber, name: d.bomberName || ('角色 ' + d.bomber)}];
+  if(!chars.some(c => c.value === d.bomber))
+    chars.unshift({value: d.bomber, name: d.bomberName || ('角色 ' + d.bomber)});
+  for(const c of chars){
+    const opt = el('option', '', `${c.name}（${c.value}）`);
+    opt.value = c.value;
+    sel.append(opt);
+  }
+  sel.value = d.bomber;
+  renderSlots(d);
+  renderBag(d);
+  if(clearMsg) show(`已选中人物 ${d.charName}（${d.username}）`);
 }
-function needAccount(){ if(!current){ show('先点左侧选择账号'); return false; } return true; }
-function setGold(){ if(needAccount()) act(()=>api('/api/account/gold',{method:'POST',body:JSON.stringify({accountKey:current,gold:+$('gold').value})})); }
-function setLevel(){ if(needAccount()) act(()=>api('/api/account/level',{method:'POST',body:JSON.stringify({accountKey:current,level:+$('level').value,expRemainder:0})})); }
-function giveItem(){ if(needAccount()) act(()=>api('/api/account/item/give',{method:'POST',body:JSON.stringify({accountKey:current,itemId:+$('giveId').value,count:+$('giveCount').value,mode:$('giveMode').value})})); }
-function deleteItem(id){ if(needAccount() && confirm('删除物品 '+id+'？')) act(()=>api('/api/account/item/delete',{method:'POST',body:JSON.stringify({accountKey:current,itemId:id})})); }
-function clearBag(){ if(needAccount() && confirm('清空该账号背包（保留已穿戴装备）？')) act(()=>api('/api/account/bag/clear',{method:'POST',body:JSON.stringify({accountKey:current,keepExpansion:true})})); }
-function broadcast(){ act(()=>api('/api/room/notice',{method:'POST',body:JSON.stringify({message:$('notice').value})})); }
+function renderCharacter(d){
+  const panel = $('charPanel');
+  panel.replaceChildren();
+  const hero = el('div', 'char-hero');
+  const avatar = el('div', 'char-avatar', (d.bomberName || d.charName || '?').slice(0, 1));
+  avatar.title = '角色展示（无真实角色图时以角色名首字占位）';
+  const who = el('div', 'who');
+  who.append(el('div', 'char-name', d.charName || d.username));
+  who.append(el('div', 'role-line', `当前角色：${d.bomberName || ('角色 ' + d.bomber)}（bomber=${d.bomber}）`));
+  const inv = d.inventory || [];
+  const equipped = inv.filter(e => e.equipped).length;
+  const sub = [`账号 ${d.username}`, `userId=${d.userId}`, d.online ? '在线' : '离线',
+    `胜/平/负 ${d.win}/${d.draw}/${d.lose}`,
+    `背包 ${inv.length - equipped} 件 · 已穿戴 ${equipped} 件`];
+  if(d.motto) sub.push('座右铭：' + d.motto);
+  if(d.favorite) sub.push('爱好：' + d.favorite);
+  who.append(el('div', 'sub-line', sub.join(' · ')));
+  hero.append(avatar, who);
+  panel.append(hero);
+  const stats = el('div', 'stat-grid');
+  const mkStat = (cls, k, v) => {
+    const box = el('div', 'stat' + (cls ? ' ' + cls : ''));
+    box.append(el('div', 'k', k), el('div', 'v', v));
+    return box;
+  };
+  stats.append(
+    mkStat('', '等级', 'Lv' + d.level),
+    mkStat('', '经验', d.exp),
+    mkStat('lucci', 'LUCCI 金币', d.gold),
+    mkStat('cash', 'CASH 点券', d.cash));
+  panel.append(stats);
+}
+function expireLabel(item){
+  const v = item.expireAt;
+  if(v === null || v === undefined || v === 0 || v === '') return '';
+  const n = Number(v);
+  // 过期值单位原版未注明：像毫秒/秒级时间戳才格式化日期，其余原样展示不臆测。
+  if(Number.isFinite(n) && n > 1e12) return '过期时间 ' + new Date(n).toLocaleString('zh-CN');
+  if(Number.isFinite(n) && n > 1e9) return '过期时间 ' + new Date(n * 1000).toLocaleString('zh-CN');
+  return '到期值 ' + v + '（单位待校准）';
+}
+function renderSlots(d){
+  const box = $('slots');
+  box.replaceChildren();
+  const equipped = (d.inventory || []).filter(e => e.equipped);
+  $('slotSummary').textContent = equipped.length
+    ? `已穿戴 ${equipped.length} 件，按装备大类分组；卸下后回背包`
+    : '当前没有已穿戴物品';
+  if(!equipped.length){
+    box.append(el('div', 'empty-note', '装备插槽是空的，去下方背包点「穿戴」把物品装上。'));
+    return;
+  }
+  const groups = new Map();
+  for(const item of equipped){
+    if(!groups.has(item.equipGroup)) groups.set(item.equipGroup, []);
+    groups.get(item.equipGroup).push(item);
+  }
+  for(const group of [...groups.keys()].sort((a, b) => a - b)){
+    const items = groups.get(group)
+      .sort((a, b) => (a.equipSlot ?? 0) - (b.equipSlot ?? 0));
+    const wrap = el('div', 'equip-group');
+    const head = el('div', 'equip-group-head');
+    head.append(el('span', '', items[0].equipGroupName || ('大类 ' + group)));
+    head.append(el('span', 'cnt', `大类 ${group} · ${items.length} 件`));
+    wrap.append(head);
+    const grid = el('div', 'slot-grid');
+    for(const item of items) grid.append(slotCell(item));
+    wrap.append(grid);
+    box.append(wrap);
+  }
+}
+function slotCell(item){
+  const cell = el('div', 'slot-cell');
+  const imgBox = itemImage(item);
+  if(item.count > 1) imgBox.append(el('span', 'count-badge', '×' + item.count));
+  cell.append(imgBox);
+  cell.append(el('div', 'cell-name', item.name || '（无名称）'));
+  cell.append(el('div', 'cell-meta',
+    `物品ID ${item.itemId} · 分类 ${item.category}`));
+  cell.append(el('div', 'cell-meta',
+    `复合槽位 ${item.equipSlot}` +
+    (item.subSlot !== null && item.subSlot !== undefined ? `（大类 ${item.equipGroup} · 子槽 ${item.subSlot}）` : '')));
+  const expire = expireLabel(item);
+  if(expire) cell.append(el('div', 'cell-expire', expire));
+  const ops = el('div', 'cell-ops');
+  const unequip = el('button', 'ghost', '卸下');
+  unequip.type = 'button';
+  unequip.title = '卸下到背包';
+  unequip.addEventListener('click', () => unequipItem(item));
+  const lookup = el('button', 'ghost', '查看商城');
+  lookup.type = 'button';
+  lookup.addEventListener('click', () => lookupShop(item));
+  ops.append(unequip, lookup);
+  cell.append(ops);
+  return cell;
+}
+function renderBag(d){
+  const box = $('bag');
+  box.replaceChildren();
+  $('shopLookup').replaceChildren();
+  const bag = (d.inventory || []).filter(e => !e.equipped);
+  $('bagSummary').textContent = bag.length
+    ? `背包 ${bag.length} 件（未穿戴）；已穿戴物品在上方装备插槽`
+    : '背包是空的';
+  if(!bag.length){
+    box.append(el('div', 'empty-note', '背包里没有未穿戴物品，可用上方「发物品」或商城卡片「发给当前人物」发放。'));
+    return;
+  }
+  const grid = el('div', 'bag-grid');
+  for(const item of bag) grid.append(bagCell(item));
+  box.append(grid);
+}
+function bagCell(item){
+  const cell = el('div', 'bag-cell');
+  const imgBox = itemImage(item);
+  imgBox.append(el('span', 'count-badge', '×' + item.count));
+  cell.append(imgBox);
+  cell.append(el('div', 'cell-name', item.name || '（无名称）'));
+  cell.append(el('div', 'cell-meta',
+    `物品ID ${item.itemId} · 分类 ${item.category} · ${item.equipGroupName || (item.equipGroup > 0 ? '大类 ' + item.equipGroup : '不可穿戴')}`));
+  const expire = expireLabel(item);
+  if(expire) cell.append(el('div', 'cell-expire', expire));
+
+  const countRow = el('div', 'cell-row');
+  const countLabel = el('label', '', '数量');
+  const countInput = el('input');
+  countInput.type = 'number'; countInput.min = '0'; countInput.step = '1';
+  countInput.value = item.count;
+  countInput.title = '填 0 即删除该条目';
+  countLabel.append(countInput);
+  const setCount = el('button', 'ghost', '改数量');
+  setCount.type = 'button';
+  setCount.addEventListener('click', () => setItemCount(item, countInput));
+  countRow.append(countLabel, setCount);
+  cell.append(countRow);
+
+  if(item.equipGroup > 0){
+    const slotRow = el('div', 'cell-row');
+    const slotLabel = el('label', '', '槽位');
+    const slotInput = el('input');
+    slotInput.type = 'number'; slotInput.step = '1';
+    if(item.suggestedEquipSlot !== null && item.suggestedEquipSlot !== undefined)
+      slotInput.value = item.suggestedEquipSlot;
+    slotInput.title = '复合槽位号（大类×24+子槽），默认子槽待实机校准，可改';
+    slotLabel.append(slotInput);
+    const equip = el('button', '', '穿戴');
+    equip.type = 'button';
+    equip.title = item.suggestedEquipSlot !== null && item.suggestedEquipSlot !== undefined
+      ? `穿戴到槽位（建议 ${item.suggestedEquipSlot}，同槽位旧装备自动退回背包）`
+      : '穿戴（同槽位旧装备自动退回背包）';
+    equip.addEventListener('click', () => equipItem(item, slotInput));
+    slotRow.append(slotLabel, equip);
+    cell.append(slotRow);
+  }else{
+    const slotRow = el('div', 'cell-row');
+    const equip = el('button', '', '穿戴');
+    equip.type = 'button';
+    equip.disabled = true;
+    equip.title = '该物品分类不属于任何装备大类，不可穿戴';
+    slotRow.append(equip, el('span', 'muted', '不可穿戴'));
+    cell.append(slotRow);
+  }
+
+  const ops = el('div', 'cell-ops');
+  const lookup = el('button', 'ghost', '查看商城条目');
+  lookup.type = 'button';
+  lookup.addEventListener('click', () => lookupShop(item));
+  const del = el('button', 'danger', '删除');
+  del.type = 'button';
+  del.addEventListener('click', () => deleteBagItem(item));
+  ops.append(lookup, del);
+  cell.append(ops);
+  return cell;
+}
+function needAccount(){ if(!current){ show('先在左侧人物列表选中人物'); return false; } return true; }
+function post(path, body){ return api(path, {method:'POST', body:JSON.stringify(body)}); }
+function setGold(){
+  if(!needAccount()) return;
+  let gold;
+  try{ gold = parseIntInput($('gold'), 'Lucci 金币', 0); }catch(e){ show('错误：' + e.message); return; }
+  act(() => post('/api/account/gold', {accountKey: current, gold}));
+}
+function setCash(){
+  if(!needAccount()) return;
+  let cash;
+  try{ cash = parseIntInput($('cash'), 'Cash 点券', 0); }catch(e){ show('错误：' + e.message); return; }
+  act(() => post('/api/account/cash', {accountKey: current, cash}));
+}
+function setLevel(){
+  if(!needAccount()) return;
+  let level, exp;
+  try{
+    level = parseIntInput($('level'), '等级', 1, 99);
+    exp = parseIntInput($('exp'), '经验', 0);
+  }catch(e){ show('错误：' + e.message); return; }
+  act(() => post('/api/account/level', {accountKey: current, level, expRemainder: exp}));
+}
+function setCharacter(){
+  if(!needAccount()) return;
+  const bomber = Number($('character').value);
+  if(!Number.isInteger(bomber)){ show('错误：先选中人物再改角色'); return; }
+  act(() => post('/api/account/character', {accountKey: current, bomber}));
+}
+function giveItem(){
+  if(!needAccount()) return;
+  let itemId, count;
+  try{
+    itemId = parseIntInput($('giveId'), '物品ID', 1);
+    count = parseIntInput($('giveCount'), '数量', 1);
+  }catch(e){ show('错误：' + e.message); return; }
+  act(() => post('/api/account/item/give',
+    {accountKey: current, itemId, count, mode: $('giveMode').value}));
+}
+function setItemCount(item, input){
+  if(!needAccount()) return;
+  let count;
+  try{ count = parseIntInput(input, '数量', 0); }catch(e){ show('错误：' + e.message); return; }
+  if(count === 0 && !confirm(`数量改为 0 将删除背包物品「${item.name || item.itemId}」（ID ${item.itemId}），确认？`)) return;
+  act(() => post('/api/account/item/count', {accountKey: current, itemId: item.itemId, count}));
+}
+function deleteBagItem(item){
+  if(!needAccount()) return;
+  if(!confirm(`删除背包物品「${item.name || item.itemId}」（ID ${item.itemId}，数量 ${item.count}）？已穿戴的同 ID 装备不受影响。`)) return;
+  // 走改数量 0 只删未穿戴条目，避免删物品接口把已穿戴同 ID 一并删掉。
+  act(() => post('/api/account/item/count', {accountKey: current, itemId: item.itemId, count: 0}));
+}
+function equipItem(item, slotInput){
+  if(!needAccount()) return;
+  const body = {accountKey: current, itemId: item.itemId};
+  const raw = String(slotInput.value).trim();
+  if(raw !== ''){
+    const slot = Number(raw);
+    if(!Number.isInteger(slot) || slot < 0){ show('错误：槽位须为非负整数复合槽位号'); return; }
+    body.equipSlot = slot;
+  } // 留空则不传 equipSlot，由后端用建议槽位
+  act(() => post('/api/account/equip', body));
+}
+function unequipItem(item){
+  if(!needAccount()) return;
+  act(() => post('/api/account/unequip', {accountKey: current, itemId: item.itemId}));
+}
+function clearBag(){
+  if(!needAccount()) return;
+  const bagCount = currentDetail
+    ? (currentDetail.inventory || []).filter(e => !e.equipped).length : 0;
+  if(!confirm(`清空该人物背包 ${bagCount} 件未穿戴物品（保留已穿戴装备与背包扩容）？此操作不可撤销。`)) return;
+  act(() => post('/api/account/bag/clear', {accountKey: current, keepExpansion: true}));
+}
+function broadcast(){ act(() => post('/api/room/notice', {message: $('notice').value})); }
+// 背包/插槽 -> 商城：查该物品在商城目录中的条目（价格/上下架），可再定位到商城搜索。
+async function lookupShop(item){
+  const box = $('shopLookup');
+  box.replaceChildren();
+  const panel = el('div', 'shop-lookup');
+  panel.append(el('h3', '', `商城条目：${item.name || '物品'}（ID ${item.itemId}）`));
+  panel.append(el('div', 'muted', '查询中…'));
+  box.append(panel);
+  panel.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  try{
+    const d = await api('/api/shop/by-item?itemId=' + encodeURIComponent(item.itemId));
+    panel.replaceChildren();
+    panel.append(el('h3', '', `商城条目：${item.name || '物品'}（ID ${item.itemId}）`));
+    const items = d.items || [];
+    if(!items.length){
+      panel.append(el('div', 'muted', '商城目录中没有该物品的条目（可能不在售或未上架到目录）。'));
+      return;
+    }
+    for(const entry of items){
+      const line = el('div', 'lookup-line');
+      const grow = el('div', 'grow');
+      grow.append(el('div', '', entry.name || '（无名称）'));
+      grow.append(el('div', 'cell-meta',
+        `${entry.categoryName || ('分类 ' + entry.category)} · origProdId ${entry.origProdId}` +
+        ` · prodId ${entry.prodId} · 数量 ${entry.count} · periodType ${entry.periodType}`));
+      line.append(grow);
+      line.append(el('span', 'price', `${currencyLabel(entry)} ${entry.price1}`));
+      if(entry.price2 !== entry.price1)
+        line.append(el('span', 'price sub', `价2 ${entry.price2}`));
+      line.append(el('span', 'badge ' + (entry.listed ? 'listed' : 'off'),
+        entry.listed ? '已上架' : '已下架'));
+      if(entry.modified) line.append(el('span', 'badge modified', '已修改'));
+      panel.append(line);
+    }
+    const ops = el('div', 'row');
+    const locate = el('button', 'gold', '定位到商城搜索');
+    locate.type = 'button';
+    locate.title = '跳到下方商城维护并按该物品ID搜索';
+    locate.addEventListener('click', () => locateInShop(item.itemId));
+    const close = el('button', 'ghost', '关闭');
+    close.type = 'button';
+    close.addEventListener('click', () => box.replaceChildren());
+    ops.append(locate, close);
+    panel.append(ops);
+  }catch(e){
+    panel.replaceChildren();
+    panel.append(el('h3', '', `商城条目：${item.name || '物品'}（ID ${item.itemId}）`));
+    panel.append(el('div', 'muted', '查询失败：' + e.message));
+  }
+}
+function locateInShop(itemId){
+  shopState.cat = -1;
+  shopState.page = 1;
+  $('shopQ').value = String(itemId);
+  $('shopListed').value = 'all';
+  $('shopModifiedOnly').checked = false;
+  loadShop();
+  document.querySelector('.shop-wrap').scrollIntoView({behavior: 'smooth', block: 'start'});
+  shopMsg(`已按物品ID ${itemId} 定位到商城搜索，可在卡片上改价/上下架或「发给当前人物」。`);
+}
 async function searchItems(p){
   page = Math.max(1, p);
   try{
     const d = await api(`/api/items?q=${encodeURIComponent($('q').value)}&page=${page}&size=20`);
     $('itemInfo').textContent = `共 ${d.total} 条，第 ${d.page} 页`;
-    $('items').innerHTML = d.items.map(e =>
-      `<tr><td>${e.itemId}</td><td>${e.name}</td><td>${e.category}</td>
-       <td><button class="ghost" onclick="$('giveId').value=${e.itemId}">填入发放</button></td></tr>`).join('');
-  }catch(e){ show('错误：'+e.message); }
+    const tbody = $('items');
+    tbody.replaceChildren();
+    for(const e of d.items || []){
+      const tr = el('tr');
+      const op = el('td');
+      const fill = el('button', 'ghost', '填入发放');
+      fill.type = 'button';
+      fill.addEventListener('click', () => { $('giveId').value = String(e.itemId); });
+      const lookup = el('button', 'ghost', '查看商城');
+      lookup.type = 'button';
+      lookup.addEventListener('click', () => lookupShop(e));
+      op.append(fill, document.createTextNode(' '), lookup);
+      tr.append(el('td', 'num', e.itemId), el('td', '', e.name), el('td', 'num', e.category), op);
+      tbody.append(tr);
+    }
+    if(!(d.items || []).length){
+      const tr = el('tr');
+      const td = el('td', 'muted', '没有符合条件的物品');
+      td.colSpan = 4;
+      tr.append(td);
+      tbody.append(tr);
+    }
+  }catch(e){ show('错误：' + e.message); }
 }
+// ===== 商城维护 =====
+// 对接后端契约：/api/shop/categories、/api/shop/items、/api/shop/item、
+// /api/shop/item/reset、/api/shop/batch、/api/shop/reset、/api/shop/image、
+// /api/shop/by-item（背包/插槽查看商城条目，见上方 lookupShop）。
+// 全页一律用 createElement + textContent 拼 DOM，物品名等后端数据不拼 HTML 字符串，防 XSS。
+const shopState = { cat: -1, page: 1, size: 48, total: 0, items: [], categories: [],
+                    summary: null, selected: new Set(), busy: false };
+const SHOP_HINT = '已在商城内的玩家需退出重进商城才看到新目录。';
+
+function shopMsg(text, isErr){
+  const m = $('shopMsg');
+  m.textContent = text;
+  m.classList.toggle('err', !!isErr);
+}
+function shopSetBusy(busy){
+  shopState.busy = busy;
+  document.querySelectorAll('.shop button, .shop input, .shop select')
+    .forEach(n => { n.disabled = busy || n.dataset.locked === '1'; });
+  if(!busy) renderShopPager(); // 恢复分页按钮的可用状态
+}
+// 币种：优先用后端 currency 文案，缺失时按 payType 映射（0=NX Cash 点券、1=Lucci 金币、2=GCoupon）。
+function currencyLabel(item){
+  const c = item.currency;
+  if(typeof c === 'string' && c.trim()){
+    const map = { Cash: '点券（NX Cash）', 'NX Cash': '点券（NX Cash）',
+                  Lucci: '金币（Lucci）', GCoupon: 'GCoupon' };
+    return map[c.trim()] || c.trim();
+  }
+  return ['点券（NX Cash）', '金币（Lucci）', 'GCoupon'][item.payType] || ('币种 ' + item.payType);
+}
+function shopImageSrc(item){ return imageSrc(item.imageUrl); }
+function parsePrice(input, label){
+  const v = String(input.value).trim();
+  if(v === '') return null;
+  const n = Number(v);
+  if(!Number.isInteger(n) || n < 0) throw new Error(label + '须为非负整数');
+  return n;
+}
+
+async function loadShop(){
+  if(shopState.busy) return;
+  shopSetBusy(true);
+  try{
+    const cats = await api('/api/shop/categories');
+    shopState.categories = cats.categories || [];
+    shopState.summary = cats;
+    renderShopTabs();
+    await loadShopItems();
+  }catch(e){
+    shopMsg('商城加载失败：' + e.message, true);
+  }finally{
+    shopSetBusy(false);
+    renderShopSelection();
+  }
+}
+async function loadShopItems(){
+  const params = new URLSearchParams({
+    cat: shopState.cat, q: $('shopQ').value.trim(), listed: $('shopListed').value,
+    modifiedOnly: $('shopModifiedOnly').checked, page: shopState.page, size: shopState.size,
+  });
+  let d = await api('/api/shop/items?' + params.toString());
+  // 筛选/下架后当前页可能越界：回退到最后一页重拉一次。
+  const pages = Math.max(1, Math.ceil((d.total || 0) / shopState.size));
+  if(shopState.page > pages){
+    shopState.page = pages;
+    params.set('page', shopState.page);
+    d = await api('/api/shop/items?' + params.toString());
+  }
+  shopState.total = d.total || 0;
+  shopState.page = d.page || shopState.page;
+  shopState.items = d.items || [];
+  if(d.catalogHash && shopState.summary) shopState.summary.catalogHash = d.catalogHash;
+  renderShopSummary();
+  renderShopGrid();
+  renderShopPager();
+  renderShopSelection();
+}
+function renderShopSummary(){
+  const s = shopState.summary;
+  if(!s){ $('shopSummary').textContent = '—'; return; }
+  const hash = s.catalogHash ? String(s.catalogHash) : '';
+  $('shopSummary').textContent =
+    `目录共 ${s.totalItems} 件 · 已上架 ${s.listedItems} 件 · 已修改 ${s.modifiedCount} 件` +
+    (hash ? ` · 目录指纹 ${hash.slice(0, 12)}` : '');
+  $('shopSummary').title = hash ? 'catalogHash: ' + hash : '';
+}
+function renderShopTabs(){
+  const tabs = $('shopTabs');
+  tabs.replaceChildren();
+  const s = shopState.summary || {};
+  const mkTab = (cat, name, count, listedCount, modifiedCount) => {
+    const b = el('button', 'shop-tab' + (shopState.cat === cat ? ' active' : ''));
+    b.type = 'button';
+    b.append(el('span', '', name));
+    b.append(el('span', 'cnt', `${listedCount}/${count}`));
+    if(modifiedCount > 0) b.append(el('span', 'mod', `已修改 ${modifiedCount}`));
+    b.addEventListener('click', () => {
+      if(shopState.cat === cat) return;
+      shopState.cat = cat; shopState.page = 1; loadShop();
+    });
+    tabs.append(b);
+  };
+  mkTab(-1, '全部', s.totalItems || 0, s.listedItems || 0, s.modifiedCount || 0);
+  for(const c of shopState.categories){
+    mkTab(c.category, c.name || ('分类 ' + c.category), c.count || 0,
+          c.listedCount || 0, c.modifiedCount || 0);
+  }
+}
+function renderShopGrid(){
+  const grid = $('shopGrid');
+  grid.replaceChildren();
+  if(!shopState.items.length){
+    grid.append(el('div', 'shop-empty', '没有符合条件的商城物品'));
+    return;
+  }
+  for(const item of shopState.items) grid.append(shopCard(item));
+}
+function shopCard(item){
+  const card = el('div', 'shop-item' + (item.listed ? '' : ' unlisted'));
+
+  const top = el('div', 'top');
+  const check = el('input');
+  check.type = 'checkbox';
+  check.checked = shopState.selected.has(item.origProdId);
+  check.title = '勾选后可批量操作';
+  check.addEventListener('change', () => {
+    if(check.checked) shopState.selected.add(item.origProdId);
+    else shopState.selected.delete(item.origProdId);
+    renderShopSelection();
+  });
+  const imgBox = el('div', 'img-box');
+  const img = el('img');
+  img.src = shopImageSrc(item);
+  img.alt = (item.name || '商城物品') + '（无真实图标时为分类占位图）';
+  img.title = '无真实图标时显示分类占位图，并非真实图标';
+  img.loading = 'lazy';
+  const titleBox = el('div');
+  titleBox.append(el('div', 'name', item.name || '（无名称）'));
+  const badges = el('div');
+  badges.append(el('span', 'badge ' + (item.listed ? 'listed' : 'off'),
+                   item.listed ? '已上架' : '已下架'));
+  if(item.modified) badges.append(el('span', 'badge modified', '已修改'));
+  titleBox.append(badges);
+  imgBox.append(img);
+  top.append(check, imgBox, titleBox);
+  card.append(top);
+
+  card.append(el('div', 'meta',
+    `${item.categoryName || ('分类 ' + item.category)} · origProdId ${item.origProdId}` +
+    ` · prodId ${item.prodId} · itemId ${item.itemId}`));
+  card.append(el('div', 'meta', `数量 ${item.count} · periodType ${item.periodType}`));
+
+  const cur = currencyLabel(item);
+  const priceLine = el('div', 'price-line');
+  priceLine.append(el('span', 'price', `${cur} ${item.price1}`));
+  if(item.price2 !== item.price1)
+    priceLine.append(el('span', 'price sub', `价2 ${item.price2}`));
+  if(item.modified && (item.basePrice1 !== item.price1 || item.basePrice2 !== item.price2))
+    priceLine.append(el('span', 'base', ` 原价 ${item.basePrice1}/${item.basePrice2}`));
+  card.append(priceLine);
+
+  const edit = el('div', 'edit');
+  const mkPrice = (label, value) => {
+    const lab = el('label', '', label);
+    const input = el('input');
+    input.type = 'number'; input.min = '0'; input.step = '1'; input.value = value;
+    lab.append(input);
+    edit.append(lab);
+    return input;
+  };
+  const p1 = mkPrice('价1', item.price1);
+  const p2 = mkPrice('价2', item.price2);
+  card.append(edit);
+
+  const ops = el('div', 'ops');
+  const save = el('button', 'gold', '保存价格');
+  save.type = 'button';
+  save.addEventListener('click', () => shopAct(async () => {
+    const price1 = parsePrice(p1, '价1'), price2 = parsePrice(p2, '价2');
+    if(price1 === null || price2 === null) throw new Error('价1、价2都不能为空');
+    return api('/api/shop/item', { method: 'POST', body: JSON.stringify(
+      { origProdId: item.origProdId, price1, price2, listed: !!item.listed }) });
+  }));
+  const toggle = el('button', 'shop-toggle' + (item.listed ? ' on' : ''),
+                    item.listed ? '上架中' : '已下架');
+  toggle.type = 'button';
+  toggle.title = item.listed ? '点击下架该物品' : '点击上架该物品';
+  toggle.setAttribute('aria-pressed', String(!!item.listed));
+  toggle.addEventListener('click', () => shopAct(() => api('/api/shop/item',
+    { method: 'POST', body: JSON.stringify({ origProdId: item.origProdId,
+      price1: item.price1, price2: item.price2, listed: !item.listed }) })));
+  const reset = el('button', 'ghost', '恢复默认');
+  reset.type = 'button';
+  reset.disabled = !item.modified;
+  if(!item.modified) reset.dataset.locked = '1'; // 未修改不可恢复，忙碌解锁时不要误启用
+  reset.title = item.modified ? '清除该物品的价格/上下架覆盖' : '该物品未修改，无需恢复';
+  reset.addEventListener('click', () => shopAct(() => api('/api/shop/item/reset',
+    { method: 'POST', body: JSON.stringify({ origProdId: item.origProdId }) })));
+  ops.append(save, toggle, reset);
+  card.append(ops);
+  const giveOps = el('div', 'ops');
+  const give = el('button', 'give-btn', '发给当前人物');
+  give.type = 'button';
+  give.title = '把该物品 ×1 发到当前选中人物的背包（累加）';
+  give.addEventListener('click', () => giveFromShop(item));
+  giveOps.append(give);
+  card.append(giveOps);
+  return card;
+}
+function renderShopPager(){
+  const pages = Math.max(1, Math.ceil(shopState.total / shopState.size));
+  $('shopPageInfo').textContent =
+    `第 ${shopState.page} / ${pages} 页 · 共 ${shopState.total} 件`;
+  $('shopPrev').disabled = shopState.busy || shopState.page <= 1;
+  $('shopNext').disabled = shopState.busy || shopState.page >= pages;
+}
+function renderShopSelection(){
+  $('shopSelectedInfo').textContent = `已勾选 ${shopState.selected.size} 件`;
+  const pageIds = shopState.items.map(i => i.origProdId);
+  const onPage = pageIds.filter(id => shopState.selected.has(id)).length;
+  const box = $('shopSelectPage');
+  box.checked = pageIds.length > 0 && onPage === pageIds.length;
+  box.indeterminate = onPage > 0 && onPage < pageIds.length;
+}
+// 商城 -> 人物：把卡片物品 ×1 累加发给当前选中人物；未选人物先提示，不发请求。
+async function giveFromShop(item){
+  if(!current){
+    shopMsg('请先在上方人物列表选中人物，再点「发给当前人物」。', true);
+    show('请先在左侧人物列表选中人物，再从商城发物品');
+    document.querySelector('main').scrollIntoView({behavior: 'smooth', block: 'start'});
+    return;
+  }
+  try{
+    const r = await post('/api/account/item/give',
+      {accountKey: current, itemId: item.itemId, count: 1, mode: 'add'});
+    const who = currentDetail ? currentDetail.charName : current;
+    shopMsg(`已把「${item.name || item.itemId}」×1 发给 ${who}，背包已刷新。`);
+    show(r.message || r);
+    showToast(r.message || '发放成功');
+    await refreshAll(false, false);
+    await selectAccount(current, false);
+  }catch(e){
+    shopMsg('发放失败：' + e.message, true);
+    show('错误：' + e.message);
+  }
+}
+// 商城写操作统一入口：成功后刷新分类计数与列表，并提示重进商城才可见。
+async function shopAct(fn){
+  if(shopState.busy) return;
+  shopSetBusy(true);
+  try{
+    const r = await fn();
+    let text = r.message || '操作成功';
+    if(typeof r.updated === 'number') text += `（更新 ${r.updated} 件）`;
+    if(typeof r.listedItems === 'number' || typeof r.modifiedCount === 'number')
+      text += `，当前已上架 ${r.listedItems} 件、已修改 ${r.modifiedCount} 件`;
+    shopMsg(text + '。' + SHOP_HINT);
+    showToast(r.message || '保存成功');
+    shopSetBusy(false);
+    await loadShop();
+  }catch(e){
+    shopMsg('错误：' + e.message, true);
+  }finally{
+    shopSetBusy(false);
+    renderShopSelection();
+  }
+}
+function needSelection(){
+  if(shopState.selected.size === 0){ shopMsg('先勾选要批量操作的物品', true); return null; }
+  return [...shopState.selected];
+}
+function shopBatch(extra){
+  const ids = needSelection();
+  if(!ids) return;
+  shopAct(() => api('/api/shop/batch', { method: 'POST',
+    body: JSON.stringify(Object.assign({ origProdIds: ids }, extra)) }));
+}
+
+$('shopReload').addEventListener('click', () => loadShop());
+$('shopSearch').addEventListener('click', () => { shopState.page = 1; loadShop(); });
+$('shopQ').addEventListener('keydown', e => {
+  if(e.key === 'Enter'){ shopState.page = 1; loadShop(); }
+});
+let shopSearchTimer = null;
+$('shopQ').addEventListener('input', () => {
+  clearTimeout(shopSearchTimer);
+  shopSearchTimer = setTimeout(() => { shopState.page = 1; loadShop(); }, 400);
+});
+$('shopListed').addEventListener('change', () => { shopState.page = 1; loadShop(); });
+$('shopModifiedOnly').addEventListener('change', () => { shopState.page = 1; loadShop(); });
+$('shopSize').addEventListener('change', () => {
+  shopState.size = +$('shopSize').value || 48; shopState.page = 1; loadShop();
+});
+$('shopPrev').addEventListener('click', () => {
+  if(shopState.page > 1){ shopState.page--; loadShop(); }
+});
+$('shopNext').addEventListener('click', () => { shopState.page++; loadShop(); });
+$('shopSelectPage').addEventListener('change', () => {
+  for(const item of shopState.items){
+    if($('shopSelectPage').checked) shopState.selected.add(item.origProdId);
+    else shopState.selected.delete(item.origProdId);
+  }
+  renderShopGrid();
+  renderShopSelection();
+});
+$('shopClearSel').addEventListener('click', () => {
+  shopState.selected.clear();
+  renderShopGrid();
+  renderShopSelection();
+});
+$('shopBatchList').addEventListener('click', () => shopBatch({ listed: true }));
+$('shopBatchUnlist').addEventListener('click', () => shopBatch({ listed: false }));
+$('shopBatchPrice').addEventListener('click', () => {
+  let price1, price2;
+  try{
+    price1 = parsePrice($('shopBatchPrice1'), '批量价1');
+    price2 = parsePrice($('shopBatchPrice2'), '批量价2');
+  }catch(e){ shopMsg('错误：' + e.message, true); return; }
+  if(price1 === null && price2 === null){
+    shopMsg('批量改价至少填一个价格（空的那个保持不变）', true); return;
+  }
+  const extra = {};
+  if(price1 !== null) extra.price1 = price1;
+  if(price2 !== null) extra.price2 = price2;
+  shopBatch(extra);
+});
+$('shopBatchReset').addEventListener('click', () => {
+  const ids = needSelection();
+  if(!ids || !confirm(`将勾选的 ${ids.length} 件恢复默认价格与上下架？`)) return;
+  shopAct(() => api('/api/shop/reset', { method: 'POST',
+    body: JSON.stringify({ origProdIds: ids }) }));
+});
+$('shopResetAll').addEventListener('click', () => {
+  if(!confirm('将全部商城物品恢复默认价格与上下架？此操作清除所有覆盖。')) return;
+  shopAct(() => api('/api/shop/reset', { method: 'POST',
+    body: JSON.stringify({ origProdIds: [] }) }));
+});
+
 refreshAll();
 </script>
 </body>

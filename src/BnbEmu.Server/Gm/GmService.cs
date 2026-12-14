@@ -38,7 +38,13 @@ public sealed class GmOnlineHooks
 
     public Func<PlayerProfile, bool> SyncGold { get; init; } = _ => false;
 
+    /// <summary>改 Cash 后下发 op201 CashBalance（与购买/充值同包）。</summary>
+    public Func<PlayerProfile, bool> SyncCash { get; init; } = _ => false;
+
     public Func<PlayerProfile, bool> SyncLevel { get; init; } = _ => false;
+
+    /// <summary>改当前角色后下发 op20 档案快照（Bomber 字段）；房间内外观另广播 op100。</summary>
+    public Func<PlayerProfile, bool> SyncCharacter { get; init; } = _ => false;
 
     public Func<PlayerProfile, bool> SyncInventory { get; init; } = _ => false;
 
@@ -164,15 +170,45 @@ public sealed class GmService
         result["win"] = profile.Win;
         result["draw"] = profile.Draw;
         result["lose"] = profile.Lose;
+        result["bomberName"] = CharacterName(profile.Bomber);
+        result["characters"] = Enum.GetValues<CharacterType>()
+            .OrderBy(value => (int)value)
+            .Select(value => (object?)new Dictionary<string, object?>
+            {
+                ["value"] = (int)value,
+                ["name"] = CharacterName((int)value),
+            })
+            .ToList();
+        var defsById = ItemDefs.GroupBy(e => e.ItemId).ToDictionary(g => g.Key, g => g.First());
         lock (profile)
         {
-            result["inventory"] = profile.Inventory.Select(e => (object?)new Dictionary<string, object?>
+            result["inventory"] = profile.Inventory.Select(e =>
             {
-                ["itemId"] = e.ItemId,
-                ["name"] = ItemNameById.TryGetValue(e.ItemId, out var name) ? name : "",
-                ["count"] = e.Count,
-                ["equipSlot"] = e.EquipSlot,
-                ["equipped"] = e.IsEquipped,
+                defsById.TryGetValue(e.ItemId, out var def);
+                var category = def?.Category ?? -1;
+                var group = category < 0 ? 0 : InventoryRules.EquipGroupOfCategory(category);
+                return (object?)new Dictionary<string, object?>
+                {
+                    ["itemId"] = e.ItemId,
+                    ["name"] = def?.Name ?? "",
+                    ["category"] = category,
+                    ["count"] = e.Count,
+                    ["equipSlot"] = e.EquipSlot,
+                    ["equipped"] = e.IsEquipped,
+                    ["equipGroup"] = group,
+                    ["equipGroupName"] = EquipGroupName(group),
+                    ["subSlot"] = e.IsEquipped
+                        ? e.EquipSlot!.Value % InventoryRules.EquipSlotsPerGroup
+                        : null,
+                    // 建议穿戴槽位：仅子槽公式已查清的分类给出，其余为 null（须显式指定槽位）。
+                    ["suggestedEquipSlot"] = group > 0 && def is not null
+                        && DefaultSubSlot(def) is { } subSlot
+                        ? group * InventoryRules.EquipSlotsPerGroup + subSlot
+                        : null,
+                    ["expireAt"] = e.ExpireAt,
+                    ["arg1"] = e.Arg1,
+                    ["imageUrl"] = $"/api/shop/image?itemId={e.ItemId}&cat={category}",
+                };
             }).ToList();
         }
 
@@ -211,6 +247,214 @@ public sealed class GmService
             profile.Username, profile.UserId, profile.Level, profile.Exp, synced);
         return Result(profile, synced, $"等级已改为 {profile.Level}");
     }
+
+    /// <summary>改点券 Cash（钳制 0..MaxCash），在线下发 op201 同步。</summary>
+    public Dictionary<string, object?> SetCash(string key, int cash)
+    {
+        var profile = Resolve(key);
+        lock (profile)
+        {
+            profile.Cash = Math.Clamp(cash, 0, PlayerProfile.MaxCash);
+            _players.Repository.Save(profile);
+        }
+
+        var synced = SyncSafely(() => _hooks.SyncCash(profile));
+        _logger.LogInformation(
+            "[GM] 改点券 {Username}({UserId}) -> {Cash} synced={Synced}",
+            profile.Username, profile.UserId, profile.Cash, synced);
+        var result = Result(profile, synced, $"点券已改为 {profile.Cash}");
+        result["cash"] = profile.Cash;
+        return result;
+    }
+
+    /// <summary>改当前角色（bomber 须为 CharacterType 定义值 0..31），在线下发 op20 快照同步。</summary>
+    public Dictionary<string, object?> SetCharacter(string key, int bomber)
+    {
+        if (!Enum.IsDefined(typeof(CharacterType), bomber))
+        {
+            throw new ArgumentException($"角色编号不合法：{bomber}（须为 CharacterType 定义值）");
+        }
+
+        var profile = Resolve(key);
+        lock (profile)
+        {
+            profile.Bomber = bomber;
+            _players.Repository.Save(profile);
+        }
+
+        var synced = SyncSafely(() => _hooks.SyncCharacter(profile));
+        _logger.LogInformation(
+            "[GM] 改角色 {Username}({UserId}) -> {Bomber}({Name}) synced={Synced}",
+            profile.Username, profile.UserId, bomber, CharacterName(bomber), synced);
+        var result = Result(profile, synced, $"当前角色已改为 {CharacterName(bomber)}");
+        result["bomber"] = profile.Bomber;
+        result["bomberName"] = CharacterName(profile.Bomber);
+        return result;
+    }
+
+    /// <summary>改背包物品数量（未穿戴条目）；count=0 删除该条目，上限 MaxStackCount。</summary>
+    public Dictionary<string, object?> SetItemCount(string key, int itemId, int count)
+    {
+        if (itemId <= 0)
+        {
+            throw new ArgumentException("itemId 必须为正数");
+        }
+
+        if (count < 0 || count > InventoryRules.MaxStackCount)
+        {
+            throw new ArgumentException(
+                $"数量必须在 0~{InventoryRules.MaxStackCount} 之间，实得 {count}");
+        }
+
+        var profile = Resolve(key);
+        lock (profile)
+        {
+            var inventory = profile.MutableInventory;
+            var index = inventory.FindIndex(e => e.ItemId == itemId && !e.IsEquipped);
+            if (index < 0)
+            {
+                throw new ArgumentException($"背包里没有未穿戴的物品 {itemId}（已穿戴请先卸下）");
+            }
+
+            if (count == 0)
+            {
+                inventory.RemoveAt(index);
+            }
+            else
+            {
+                inventory[index] = inventory[index] with { Count = count };
+            }
+
+            _players.Repository.Save(profile);
+        }
+
+        var synced = SyncSafely(() => _hooks.SyncInventory(profile));
+        _logger.LogInformation(
+            "[GM] 改数量 {Username}({UserId}) item={ItemId} -> {Count} synced={Synced}",
+            profile.Username, profile.UserId, itemId, count, synced);
+        var result = Result(profile, synced, $"物品 {itemId} 数量已改为 {count}");
+        result["itemCount"] = count;
+        return result;
+    }
+
+    /// <summary>
+    /// 从背包穿戴物品到复合槽位：校验持有（背包未穿戴条目）与槽位大类
+    /// 与物品分类映射一致后，复用 PlayerService.ApplyEquipChange（冲突物品自动退回背包）。
+    /// equipSlot 为 null 时用建议槽位（大类×24+默认子槽，待实机校准）。
+    /// </summary>
+    public Dictionary<string, object?> EquipItem(string key, int itemId, int? equipSlot)
+    {
+        if (itemId <= 0)
+        {
+            throw new ArgumentException("itemId 必须为正数");
+        }
+
+        var profile = Resolve(key);
+        var def = ItemDefs.FirstOrDefault(e => e.ItemId == itemId)
+                  ?? throw new ArgumentException($"物品定义不存在：{itemId}");
+        var group = InventoryRules.EquipGroupOfCategory(def.Category);
+        if (group <= 0)
+        {
+            throw new ArgumentException(
+                $"物品 {itemId}（分类 {def.Category}）不可穿戴");
+        }
+
+        var slot = equipSlot ?? (DefaultSubSlot(def) is { } subSlot
+            ? group * InventoryRules.EquipSlotsPerGroup + subSlot
+            : throw new ArgumentException(
+                $"物品 {itemId}（分类 {def.Category}）子槽公式未查清，请显式指定复合槽位 equipSlot")); 
+        if (slot / InventoryRules.EquipSlotsPerGroup != group
+            || slot % InventoryRules.EquipSlotsPerGroup < 0)
+        {
+            throw new ArgumentException(
+                $"槽位 {slot} 与物品大类 {group} 不符（合法区间 " +
+                $"{group * InventoryRules.EquipSlotsPerGroup}~" +
+                $"{group * InventoryRules.EquipSlotsPerGroup + InventoryRules.EquipSlotsPerGroup - 1}）");
+        }
+
+        lock (profile)
+        {
+            if (!profile.Inventory.Any(e => e.ItemId == itemId && !e.IsEquipped))
+            {
+                throw new ArgumentException($"背包里没有未穿戴的物品 {itemId}，不能穿戴");
+            }
+        }
+
+        var change = _players.ApplyEquipChange(
+            profile.UserId, [new EquipChangeEntry(slot, itemId)]);
+        var synced = SyncSafely(() => _hooks.SyncInventory(profile));
+        _logger.LogInformation(
+            "[GM] 穿戴 {Username}({UserId}) item={ItemId} slot={Slot} changed={Changed} synced={Synced}",
+            profile.Username, profile.UserId, itemId, slot, change.EquipChanged, synced);
+        var result = Result(profile, synced, $"已穿戴 {def.Name} 到槽位 {slot}");
+        result["equipSlot"] = slot;
+        return result;
+    }
+
+    /// <summary>卸下已穿戴物品到背包（复用 ApplyEquipChange 的背包伪槽位路径）。</summary>
+    public Dictionary<string, object?> UnequipItem(string key, int itemId)
+    {
+        if (itemId <= 0)
+        {
+            throw new ArgumentException("itemId 必须为正数");
+        }
+
+        var profile = Resolve(key);
+        lock (profile)
+        {
+            if (!profile.HasEquippedItem(itemId))
+            {
+                throw new ArgumentException($"物品 {itemId} 未穿戴，不能卸下");
+            }
+        }
+
+        var change = _players.ApplyEquipChange(
+            profile.UserId, [new EquipChangeEntry(EquipSlot.Bag, itemId)]);
+        var synced = SyncSafely(() => _hooks.SyncInventory(profile));
+        _logger.LogInformation(
+            "[GM] 卸下 {Username}({UserId}) item={ItemId} changed={Changed} synced={Synced}",
+            profile.Username, profile.UserId, itemId, change.EquipChanged, synced);
+        return Result(profile, synced, $"已卸下物品 {itemId} 到背包");
+    }
+
+    /// <summary>角色中文名（CharacterType 注释名，未知值保留编号）。</summary>
+    public static string CharacterName(int bomber) => bomber switch
+    {
+        0 => "皮蛋", 1 => "黑妞", 2 => "小强", 3 => "葱头", 4 => "蓝蓝",
+        5 => "宝宝", 6 => "小乖", 7 => "胖墩", 8 => "月野兔", 9 => "小忽",
+        10 => "蓝妹妹", 11 => "墩小爷", 12 => "超级小乖", 13 => "超级小乖1",
+        14 => "皮蛋超人", 15 => "超级月野兔", 16 => "洋葱妹妹", 17 => "超级小强",
+        18 => "超级黑妞", 19 => "雷", 20 => "僵尸NPC1", 21 => "僵尸NPC2",
+        22 => "僵尸NPC3", 23 => "僵尸NPC4", 24 => "NPC5", 25 => "超级小忽",
+        26 => "露西", 27 => "超级雷", 28 => "超级露西", 29 => "超级洋葱妹妹",
+        30 => "海盗船长（待真机确认）", 31 => "圣诞老人（待真机确认）",
+        _ => $"角色{bomber}",
+    };
+
+    /// <summary>装备大类中文名（与 ChangeEquipHandler 日志命名一致，5 类为纸娃娃）。</summary>
+    public static string EquipGroupName(int group) => group switch
+    {
+        4 => "情侣/戒指",
+        5 => "纸娃娃",
+        6 => "进阶卡",
+        7 => "卡牌/道具",
+        8 => "表情/动作",
+        9 => "装扮/背景",
+        10 => "特效/水泡",
+        _ => group > 0 ? $"大类{group}" : "不可穿戴",
+    };
+
+    // 已查清的子槽公式（其余分类未查清返回 null，不编公式）：
+    // 水泡皮肤大类10子槽9（0xF9）；进阶卡子槽=targetCharId（2082 为 4，StarterKit 148）；
+    // 装扮背景 cat10 子槽=targetCharId+3（客户端 sub_6580F2）；名牌 cat18 子槽 0（样本 2441）。
+    private static int? DefaultSubSlot(ItemDefEntry def) => def.Category switch
+    {
+        ItemCategory.Bomb => 9,
+        ItemCategory.AdvanceCard => def.TargetCharId,
+        10 => def.TargetCharId + 3,
+        18 => 0,
+        _ => null,
+    };
 
     /// <summary>mode=add 累加（受堆叠/唯一规则），mode=set 直接设数量。</summary>
     public Dictionary<string, object?> GiveItem(string key, int itemId, int count, string mode)
@@ -298,8 +542,10 @@ public sealed class GmService
         int removed;
         lock (profile)
         {
+            // keepExpansion 保留背包等级标记 10007 与真背包扩容 20069（旧实现只留前者会误删扩容）。
             removed = profile.MutableInventory.RemoveAll(e =>
-                !e.IsEquipped && !(keepExpansion && e.ItemId == BagExpansionItemId));
+                !e.IsEquipped
+                && !(keepExpansion && e.ItemId is BagExpansionItemId or 20069));
             if (removed > 0)
             {
                 _players.Repository.Save(profile);
