@@ -1,0 +1,15 @@
+<Project>
+  <!-- 全仓库统一构建设置：目标框架、语言版本与产物重定向。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- 警告视为问题来修，但暂不全开 TreatWarningsAsErrors，避免单模块警告卡住其他模块集成。 -->
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- 构建产物默认落各项目 bin/obj；设置环境变量 BNB_BUILD_ROOT 时整体重定向（工作区配额/并行构建隔离）。 -->
+    <BaseOutputPath Condition="'$(BNB_BUILD_ROOT)' != ''">$(BNB_BUILD_ROOT)/$(MSBuildProjectName)/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(BNB_BUILD_ROOT)' != ''">$(BNB_BUILD_ROOT)/$(MSBuildProjectName)/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,59 @@
+# BnBEmu 单机版配置文件（按工作目录加载，缺省项自动回落代码默认值）
+
+# 调试开关：开启后会记录协议收发包与局内详细调试日志
+debugMode: true
+# 是否打印每一个 Decode1/2/4/Str 解出的底层字段值
+showDecValue: false
+
+# 本地 SQLite 存档数据库配置
+database:
+  path: "./bnb.db"
+
+# 网络：对外宣告的服务器 IP（op1/op11/op7 里告诉客户端要连的地址）
+# 本地单机默认 127.0.0.1；部署到公网服务器时改成公网 IP，battleUdpHost 也同步改
+network:
+  serverIp: "127.0.0.1"
+  battleUdpHost: "127.0.0.1"
+
+# 新建单机存档的默认玩家数值
+player:
+  defaultLucci: 1234567
+  defaultCash: 0
+  defaultLevel: 5
+
+# 房间默认行为（仅普通 PvP 房生效，练习房 / 激战 / 怪物模式布局固定）
+room:
+  # 创建普通 PvP 房时自动入座的服务端 Bot 数量（0 = 关闭；上限 7）
+  autoBotCount: 3
+  # Bot 使用的大脑：dummy / basic / tactical（默认）
+  autoBotBrain: tactical
+  # Bot 使用的角色，见CharacterType
+  autoBotBomber: 10
+
+# 单局战斗与结算参数
+battle:
+  matchTimeoutMs: 180000
+  gameOverDelayMs: 1000
+  resultReturnDelayMs: 7000
+  reenterRoomAfterBack: true
+  launchedBombActivationDelayMs: 500
+  movableBoxDedupeWindowMs: 400
+  bombMoveDedupeWindowMs: 400
+  dartDetonationMaxDelayMs: 500
+  # 结算经验千分比（1000 = 100.0%）与金币奖励
+  winExpAfter: 60
+  loseExpAfter: 20
+  drawExpAfter: 30
+  winLucci: 120
+  loseLucci: 40
+  drawLucci: 60
+
+# GM 控制台（网页改金币/等级/发物品/广播）：默认关
+# 开启后默认只绑本机 127.0.0.1，远程访问用 SSH 隧道：
+#   ssh -L 18080:127.0.0.1:18080 ubuntu@<服务器IP> 后打开 http://127.0.0.1:18080
+# 如需公网直连：host 改 0.0.0.0 并必须设置 token（否则拒绝启动），同时云安全组放行 port
+gm:
+  enabled: false
+  host: "127.0.0.1"
+  port: 18080
+  token: ""  # 推送版已清空：公网绑定 GM 控制台前必须自行设置

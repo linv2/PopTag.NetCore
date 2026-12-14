@@ -1,0 +1,32 @@
+# .NET 构建产物
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+*.user
+.vs/
+TestResults/
+*.trx
+
+# 本地存档与日志（旧 bnb.db 兼容续用，但不进仓库）
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.log
+logs/
+
+# 本地运行与抓包资产（不进仓库）
+runtime/
+cap/
+*.pcap
+*.pcapng
+
+# 本地密钥与环境（gm.token 等用环境变量注入，不写进仓库）
+.env
+.env.*
+
+# 本地工具与临时文件
+.idea/
+*.swp
+.DS_Store

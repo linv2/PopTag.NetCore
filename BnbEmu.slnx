@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BnbEmu.Server/BnbEmu.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BnbEmu.Server.Tests/BnbEmu.Server.Tests.csproj" />
+  </Folder>
+</Solution>
