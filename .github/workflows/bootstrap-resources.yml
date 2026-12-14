@@ -1,0 +1,46 @@
+# 临时引导工作流：把与源仓库逐字节一致的二进制资源文件补入本仓库后自删除。
+# 原因：本地快照推送通道只支持 UTF-8 文本文件，754 个 .bin/.ico 资源无法经该通道推送；
+# 这些文件与 linv2/BnbEmu 基线 e5f5491 同路径、同内容，故在 CI 内从源仓库复制。
+name: bootstrap-resources
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 从源仓库基线复制二进制资源并自删除本工作流
+        run: |
+          set -euo pipefail
+          git clone --quiet https://github.com/linv2/BnbEmu.git /tmp/BnbEmu
+          git -C /tmp/BnbEmu checkout --quiet e5f54917891b76d1ffb52952e33a2ff05936288c
+          python3 - <<'PY'
+          import os, shutil
+          src = '/tmp/BnbEmu'
+          count = 0
+          for root, dirs, files in os.walk(src):
+              dirs[:] = [d for d in dirs if d not in ('.git', 'bin', 'obj', '__pycache__', 'target')]
+              for name in files:
+                  path = os.path.join(root, name)
+                  rel = os.path.relpath(path, src)
+                  data = open(path, 'rb').read()
+                  try:
+                      data.decode('utf-8')
+                      continue
+                  except UnicodeDecodeError:
+                      pass
+                  os.makedirs(os.path.dirname(rel) or '.', exist_ok=True)
+                  shutil.copy2(path, rel)
+                  count += 1
+          print(f'copied binary files: {count}')
+          assert count == 754, count
+          PY
+          rm .github/workflows/bootstrap-resources.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "补入二进制资源文件（与 BnbEmu 基线 e5f5491 逐字节一致）"
+          git push
