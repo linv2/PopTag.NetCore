@@ -1,0 +1,11 @@
+{
+  "version": "0.0.0",
+  "minVersion": "0.0.0",
+  "notes": "占位清单：.NET 版启动器尚未发布 Release。正式发布时由发布流程生成真实清单（version / exe.size / exe.sha256），覆盖本文件与滚动 tag launcher-latest 里的副本。在此之前 version 为 0.0.0，启动器不会把本清单当作可用更新。",
+  "page": "https://github.com/linv2/PopTag.NetCore/releases",
+  "exe": {
+    "url": "https://github.com/linv2/PopTag.NetCore/releases/download/launcher-latest/BnbLauncher.exe",
+    "size": 0,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

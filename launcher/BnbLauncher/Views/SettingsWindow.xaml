@@ -1,0 +1,98 @@
+<Window x:Class="BnbLauncher.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="clr-namespace:BnbLauncher.Models"
+        Title="Settings"
+        Width="560" Height="700" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource WindowBgBrush}"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        Icon="/Assets/app.ico"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True"
+        ShowInTaskbar="False">
+
+    <Grid Margin="20,18,20,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="2,0,2,12">
+            <TextBlock Text="Settings" FontSize="18" FontWeight="SemiBold"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBlock Text="Written to launcher.config.json in this folder"
+                       Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="Source Repository" Style="{StaticResource CardTitleText}" />
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Owner" Style="{StaticResource MutedText}" Margin="0,0,0,4" />
+                            <TextBox x:Name="OwnerBox" Style="{StaticResource LightTextBox}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Repo" Style="{StaticResource MutedText}" Margin="0,0,0,4" />
+                            <TextBox x:Name="RepoBox" Style="{StaticResource LightTextBox}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="Branch" Style="{StaticResource MutedText}" Margin="0,0,0,4" />
+                            <TextBox x:Name="BranchBox" Style="{StaticResource LightTextBox}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,14" />
+
+                    <TextBlock Text="Startup Behavior" Style="{StaticResource CardTitleText}" />
+                    <CheckBox x:Name="AutoCheckBox" Content="Check for server code updates on startup" FontSize="13"
+                              Foreground="{StaticResource TextBodyBrush}" Margin="0,10,0,0" />
+                    <CheckBox x:Name="AutoLauncherCheckBox" Content="Check for launcher updates on startup" FontSize="13"
+                              Foreground="{StaticResource TextBodyBrush}" Margin="0,8,0,0" />
+                    <CheckBox x:Name="AutoStartBox" Content="Start server automatically on startup" FontSize="13"
+                              Foreground="{StaticResource TextBodyBrush}" Margin="0,8,0,0" />
+
+                    <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,14" />
+
+                    <TextBlock Text="Network" Style="{StaticResource CardTitleText}" />
+
+                    <!-- 下载通道：直连 / gh-proxy 镜像。Tag 直接取自 GitMirror 的常量，避免和代码里的 id 漂移。 -->
+                    <TextBlock Text="GitHub access" Style="{StaticResource MutedText}" Margin="0,10,0,4" />
+                    <ComboBox x:Name="MirrorBox" Style="{StaticResource LightComboBox}" FontSize="13">
+                        <ComboBoxItem Content="Direct (github.com)" Tag="{x:Static models:GitMirror.DirectId}" />
+                        <ComboBoxItem Content="gh-proxy mirror (gh-proxy.org)" Tag="{x:Static models:GitMirror.GhProxyId}" />
+                    </ComboBox>
+                    <TextBlock Text="Used for source clone/update and launcher updates."
+                               Style="{StaticResource MutedText}" Margin="0,6,0,12" TextWrapping="Wrap" />
+
+                    <TextBlock Text="HTTPS proxy (optional): leave empty to auto-detect system config; does not support SOCKS."
+                               Style="{StaticResource MutedText}" Margin="0,0,0,6" TextWrapping="Wrap" />
+                    <TextBox x:Name="ProxyBox" Style="{StaticResource LightTextBox}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="2,12,2,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="Cancel" Style="{StaticResource SecondaryButton}" MinWidth="80" Click="OnCancelClick" />
+                <Button Content="Save" Style="{StaticResource PrimaryButton}" MinWidth="88" Margin="8,0,0,0"
+                        Click="OnSaveClick" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

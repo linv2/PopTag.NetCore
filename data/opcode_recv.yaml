@@ -1,0 +1,321 @@
+AskMultiServer: 1
+AskFirstInfo: 2
+NewUserConfirmId: 4
+NewUser: 5
+ReqConnectToSvr: 6
+OnConnEstablished: 7
+CrashInfo: 8
+EnterChannelStageReq: 9
+ChannelsStateReq: 15
+Unk_25: 25
+AdminNotifyMsg: 26
+SystemCmd: 27
+Whisper: 28
+SystemMsg: 30
+GuildMarkRevision: 38
+UserSimpleInfoReq: 64
+MyInfoReq: 65
+UserRestrictReq: 66
+RoomDetailInfoReq: 67
+UserInfoDetailReq: 68
+UserLocationReq: 69
+GuildInfoReq: 70
+JoinRoomReq: 76
+JoinFreeSessionReq: 77
+JoinSessionReq: 81
+AJoinSessionReq: 82
+EnterLobbyStageReq: 83
+#GuildMemberInfoReq: 85
+SetPlayerReadyReq: 84
+SelectMapReq: 85
+SelectColorReq: 86
+OpenCloseSlotReq: 89
+SelectBomberReq: 87
+RemovePlayerReq: 90
+SetGameTypeNormalReq: 102
+SetGameTypeModReq: 103
+RespondToBanPlayerReq: 105
+SetBomberEventReq: 106
+#PlayEmotionReq: 108
+BombHitReq: 108
+PushMovableBoxReq: 109
+AILevelChangeReq: 88
+#TeamChat: 111
+
+# ----- battle -----
+BombKickThrowReq: 107
+EatItemReq: 110
+EatObstacleReq: 111
+BomberActionReq: 112
+ThrowDartReq: 121
+SetEffectReq: 147
+# op 148/150 是局内 P2P 对端连接未建立时的一级/二级求助包（REA 确认，
+# 旧名 DropObstacleReq 是误命名）；op 142 是局内事件队列上报。
+PeerConnectHelpReq2: 148
+PeerConnectHelpReq: 150
+GameMsgReportReq: 142
+SyncErrorReportReq: 149
+DestroyBoxReq: 126
+DrillReq: 124
+MapScriptBombReq: 133
+LucciTileHitReq: 134
+GenerateGhostReq: 151
+DestroyGhostReq: 152
+#LapFinishedReq: 154
+BomberEventReportReq: 154
+# ----- monster / stage clear (mode 14) -----
+MonsterDamageReq: 114
+MonsterFinishReq: 115
+MonsterStateReq: 116
+MonsterAttackReq: 117
+StageClearAliveReq: 127
+MonsterBoardLoadedReq: 131
+MonsterCreateReq: 136
+MonsterDestroyReq: 137
+MonsterDropItemReq: 141
+AirplaneDropReq: 132
+# 原佔位 LapInfoReq: 155 無實作，真實 EN op 155 為機器人雷射 (sub_58DCC7)
+MonsterLaserReq: 155
+MonsterKickReq: 168
+MonsterHitReq: 169
+NpcEventReq: 156
+HackCheckReportReq: 157
+CreateObjReq: 158
+DestroyObjReq: 159
+EatBulaReq: 160
+TakeHouseReq: 161
+ShobuariReq: 162
+NotifyUDPLossReq: 185
+UserInventoryReq: 209
+AskStringTable: 215
+UserItemListReq: 264
+AskPackageMap: 220
+CartListReq: 221
+# 真實伺服器在用、但尚未對應 Handler 的 opcode (cap/*.pcap 逆向)
+# 實作對應 Handler 後把 Unk_N 改成 Handler 欄位名即可綁定
+AskFirstSession: 0
+EnterChannelReq: 11
+Unk_39: 39
+StringTableRevisionReq: 55
+StageInitReq: 78
+StartGameReq: 92
+BomberActionAckReq: 172
+Unk_274: 274
+ShopCatalogReq: 276
+Unk_281: 281
+Unk_293: 293
+# 会话密钥登记 (CA.exe 0x6DA5A7 / 0x4AFD1C): body = EStr(4B 会话密钥) + E1(kind)
+#   0x6DA5A7 遍历 CSelfInfo 的会话密钥逐条发, kind 恒 1; 调用者只有「切舞台成功」(0x6DB43F)
+#   与「5 分钟周期」(0x6E0BC6, cmp edx,0x493E0) 两处 → 进大厅/房间/商城各一包 + 5 分钟续命
+#   0x4AFD1C 是 Nexon Messenger (TSingleton<CSmsDlg>) 的应答版, kind 恒 0; 姊妹包 op 299 只发密钥
+#   线上密钥经角色名令牌变换: F0 AE 35 F3 -> 明文 "ffdf" (同 op 4/op 7/op 254); 服务端不回包
+RegisterSessionKey: 297
+UserStageSyncReq: 302
+SelfUserInfoReq: 310
+CreateSessionReq: 75
+# S→C 對應 op 21 ChatMessage (全體) / op 23 TeamChatMessage (隊伍):
+ChatMsgReq: 18
+UserInfoReq: 73
+MyPageReq: 301
+
+WatchUserInfoReq: 74
+ChangeEquipReq: 273
+SweetieInfoReq: 288
+
+# ----- shop -----
+StageStateSyncReq: 97
+ShopToRoomReq: 80
+EnterShopReq: 315
+ShopSyncReq: 317
+ShopUserSyncReq: 37
+ShopPackageMapReq: 258
+ShopStringTableReq: 278
+ChargeNxReq: 277
+BuyItemReq: 267
+ShopInvenSyncReq: 294
+ShopConnStateReq: 316
+
+# ----- trade / exchange -----
+# 交易/交换 UI 命令包（REA 确认组包点 0x5EA3FD），业务未实现，静默消费。
+ExchangeCmdReq: 363
+
+# ----- a1 低段未覆盖补齐（REA 定性 2026-12-11，真机未出现，DEBUG 审计消费）-----
+# 语义证据与未钉死点见 handler/LowOp*Handlers.kt 注释；带等待锁的
+# op 36/46/47/50/53/79 真机出现时优先补真实回应。
+ConfirmIdReq: 3
+DisconnectExistingReq: 12
+SystemInfoReportReq: 13
+MoveToChannelReq: 14
+WhisperByNameReq: 22
+InviteUserReq: 23
+UnknownOp24Req: 24
+EKeyCodeSubmitReq: 32
+EKeyCipherSubmitReq: 33
+FindIdCheckReq: 34
+NewUserRegisterFinalReq: 35
+NewUserRegisterReq: 36
+QuestAcceptReq: 43
+UnknownOp45Req: 45
+FindPasswordReq: 46
+CheckSsnReq: 47
+GuildChatReq: 48
+ContractAgreeReq: 49
+ItemLockSetReq: 50
+ItemLockPasswordReq: 51
+ChangeItemLockPasswordReq: 52
+FindItemLockPasswordReq: 53
+UnknownOp54Req: 54
+SelectUserReq: 71
+SpeakerReq: 72
+AltUserListPageReq: 79
+BanVoteReq: 91
+ChangeRoomNameReq: 93
+UnknownOp94Req: 94
+UnknownOp96Req: 96
+UnknownOp98Req: 98
+ExchangeActionReq: 99
+ShopPresentPassCheckReq: 100
+PunishUserReq: 104
+UnknownOp113Req: 113
+RabbitCatchEventReq: 120
+UnknownOp122Req: 122
+UnknownOp123Req: 123
+UnknownOp128Req: 128
+TileLapReportReq: 129
+BonusStageAckReq: 130
+
+# ----- a 类 >130 未覆盖补齐（REA 定性 2026-12-11，真机未出现，DEBUG 审计消费）-----
+# 语义证据与未钉死点见 handler/HighOp*Handlers.kt 注释；带等待锁的
+# op 175/279/280/306/308/311/377/386/388/389/391 真机出现时优先补真实回应。
+# 局内段 op 135-176
+UnknownOp135Req: 135
+UnknownOp138Req: 138
+BombExplosionReportReq: 139
+BattleSceneReadyReq: 140
+UnknownOp143Req: 143
+PlayerSlotRemoveReportReq: 144
+BattlePlayerHitReportReq: 145
+UnknownOp146Req: 146
+UnknownOp163Req: 163
+UnknownOp164Req: 164
+BattleEventReportReq: 165
+SyncStateSnapshotReportReq: 166
+WelcomeTutorialTriggerReq: 167
+UnknownOp170Req: 170
+TileCoordListReportReq: 171
+EmptySectorTilePickReq: 173
+TileCoordReportReq: 174
+UnknownOp175Req: 175
+UnknownOp176Req: 176
+# 商城/物品/篮子段 op 266-314
+ToggleStateReq: 266
+UnknownOp268Req: 268
+DeleteItemReq: 269
+UnknownOp270Req: 270
+UnknownOp271Req: 271
+UnknownOp275Req: 275
+PresentItemReq: 279
+CouponRedeemReq: 280
+ExtendItemPeriodReq: 282
+NexonIdBindReq: 283
+StopRollingAniReq: 284
+UnknownOp285Req: 285
+GachaponRollReq: 306
+BasketDlgCloseReq: 307
+BuyGuildItemReq: 308
+ShopApplyHashItemReq: 309
+BasketBreakEggReq: 311
+BasketInfoReq: 312
+BasketListReq: 313
+BasketEggFullReq: 314
+# 情侣/短信/MyPage段 op 287-305
+FxItemListSyncReq: 287
+CoupleInfoReq: 289
+ModifyInfoExtraReq: 291
+CoupleInfoReq2: 292
+UnknownOp295Req: 295
+SendSmsReq: 296
+DeleteSmsReq: 298
+DeleteAllSmsReq: 299
+UnknownOp300Req: 300
+CoupleProposeReq: 303
+CoupleInviteReplyReq: 304
+LeaveCoupleReq: 305
+# 用户市场段 op 319-330
+UnknownOp319Req: 319
+UnknownOp320Req: 320
+UnknownOp321Req: 321
+UnknownOp322Req: 322
+TournamentShopReq: 323
+UnknownOp324Req: 324
+UserMarketItemListReq: 325
+UserMarketRegisterItemReq: 326
+UserMarketStopSellingReq: 327
+UserMarketItemListByNameReq: 328
+UserMarketBuyReq: 329
+UserMarketBuyConfirmReq: 330
+# 公会段 op 332-393
+GuildInfoByTypeReq: 332
+GuildMemberListReq: 333
+GuildBoardListReq: 334
+GuildBoardNoticeReq: 335
+GuildMemberManageReq: 336
+GuildJoinReq: 337
+GuildQuitReq: 338
+GuildCreateReq: 339
+GuildMemberSearchReq: 340
+GuildSearchReq: 341
+GuildMemberListPageReq: 342
+GuildControlMemberListReq: 343
+GuildJoinApplicantListReq: 344
+GuildInfoDetailReq: 345
+GuildNameCheckReq: 346
+GuildMemberInfoReq: 347
+GuildInfoChangeReq: 349
+GuildJoinWaitStatusReq: 350
+GuildInviteReq: 351
+GuildJoinWaitCancelReq: 352
+GuildJoinApplicantCountReq: 353
+GuildInviteReplyReq: 354
+GuildInfoRefreshReq: 393
+# 广场段 op 364-390
+SquareEnterReq: 364
+SquareEnterReadyReq: 365
+SquareLeaveReq: 366
+SquareObjectSyncReq: 367
+SquareObjectStateReq: 368
+SquareChatReq: 369
+SquareObjectRemoveReq: 370
+SquarePlayerMoveReq: 371
+SquarePositionReq: 372
+SquareDominoIgniteReq: 373
+SquareDominoPlaceReq: 374
+UnknownOp376Req: 376
+SquareRequestReq: 377
+SquarePlayWithYouReplyReq: 378
+UnknownOp380Req: 380
+SquareEnterSubmitReq: 386
+SquareLeaveReportReq: 387
+SquareDialogRequestReq: 388
+SquareDialogCancelReq: 389
+SquareTeamReportReq: 390
+# 杂项段 op 354-400
+UnknownOp355Req: 355
+UnknownOp356Req: 356
+UnknownOp360Req: 360
+StringCommandReq: 361
+UnknownOp362Req: 362
+UseItemType39Req: 375
+UseItemType39AltReq: 381
+UnknownOp382Req: 382
+DualLoginPinReq: 383
+DualLoginPin2Req: 384
+DualLoginSubmitReq: 385
+UnknownOp391Req: 391
+UnknownOp392Req: 392
+UnknownOp394Req: 394
+UnknownOp395Req: 395
+UnknownOp397Req: 397
+UnknownOp398Req: 398
+UseLevelUpTreasureReq: 399
+TradeSubmitReq: 400

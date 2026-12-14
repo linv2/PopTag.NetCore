@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    启动器与服务端是两个独立的构建单元：服务端在仓库根的 Directory.Build.props 里
+    统一了 net10.0 等设置，启动器是 net10.0-windows 的 WPF 程序，目标框架、
+    平台与发布方式都写在 BnbLauncher.csproj 里，不能被根目录那份覆盖或干扰。
+    MSBuild 只导入离项目最近的一份 Directory.Build.props，所以这里放一份
+    只保留「构建产物重定向」的隔离文件，根目录那份就不会再被导入。
+  -->
+  <PropertyGroup>
+    <!-- 构建产物默认落各项目 bin/obj；设置环境变量 BNB_BUILD_ROOT 时整体重定向（工作区配额/并行构建隔离）。 -->
+    <BaseOutputPath Condition="'$(BNB_BUILD_ROOT)' != ''">$(BNB_BUILD_ROOT)/$(MSBuildProjectName)/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(BNB_BUILD_ROOT)' != ''">$(BNB_BUILD_ROOT)/$(MSBuildProjectName)/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>泡泡堂 GM 控制台</title>
+<style>
+  body{font-family:system-ui,"Microsoft YaHei",sans-serif;margin:0;background:#f4f6f9;color:#222}
+  header{background:#2b579a;color:#fff;padding:12px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0}
+  main{padding:16px 20px;display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:#fff;border:1px solid #dde3ea;border-radius:8px;padding:14px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:5px 6px;border-bottom:1px solid #eef1f5;text-align:left}
+  tr.sel{background:#e8f0fe}
+  tr.clickable{cursor:pointer}
+  input,select{padding:5px 8px;border:1px solid #c4cdd8;border-radius:5px;font-size:13px}
+  button{padding:5px 12px;border:0;border-radius:5px;background:#2b579a;color:#fff;cursor:pointer;font-size:13px}
+  button.danger{background:#c0392b}
+  button.ghost{background:#e8edf3;color:#234}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  .muted{color:#778;font-size:12px}
+  #msg{white-space:pre-wrap;font-size:13px}
+  .on{color:#1a8f3c;font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <h1>泡泡堂 GM 控制台</h1>
+  <span id="status" class="muted" style="color:#dbe7f7">加载中…</span>
+  <span style="flex:1"></span>
+  <label style="font-size:13px">Token <input id="token" type="password" placeholder="无 token 可留空" size="18"></label>
+  <button class="ghost" onclick="saveToken()">保存</button>
+  <button class="ghost" onclick="refreshAll()">刷新</button>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>账号列表</h2>
+      <table><thead><tr><th>账号</th><th>角色名</th><th>等级</th><th>金币</th><th>在线</th></tr></thead>
+      <tbody id="accounts"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>房间状态</h2>
+      <div id="rooms" class="muted">—</div>
+      <div class="row">
+        <input id="notice" placeholder="广播公告内容" style="flex:1">
+        <button onclick="broadcast()">广播</button>
+      </div>
+    </div>
+  </section>
+  <section>
+    <div class="card">
+      <h2>账号详情 <span id="detailTitle" class="muted">（点左侧账号）</span></h2>
+      <div id="detail" class="muted">未选择</div>
+      <div class="row">
+        <label>金币 <input id="gold" type="number" style="width:110px"></label>
+        <button onclick="setGold()">改金币</button>
+        <label>等级 <input id="level" type="number" style="width:60px"></label>
+        <button onclick="setLevel()">改等级</button>
+        <button class="danger" onclick="clearBag()">清背包（保留装备）</button>
+      </div>
+      <div class="row">
+        <label>物品ID <input id="giveId" type="number" style="width:100px"></label>
+        <label>数量 <input id="giveCount" type="number" value="1" style="width:60px"></label>
+        <select id="giveMode"><option value="add">累加</option><option value="set">设为</option></select>
+        <button onclick="giveItem()">发物品</button>
+      </div>
+      <table><thead><tr><th>物品ID</th><th>名称</th><th>数量</th><th>装备槽</th><th></th></tr></thead>
+      <tbody id="inventory"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>物品搜索</h2>
+      <div class="row">
+        <input id="q" placeholder="名称或物品ID" style="flex:1">
+        <button onclick="searchItems(1)">搜索</button>
+        <button class="ghost" onclick="searchItems(page-1)">上一页</button>
+        <button class="ghost" onclick="searchItems(page+1)">下一页</button>
+        <span id="itemInfo" class="muted"></span>
+      </div>
+      <table><thead><tr><th>物品ID</th><th>名称</th><th>类别</th><th></th></tr></thead>
+      <tbody id="items"></tbody></table>
+    </div>
+    <div class="card"><h2>操作结果</h2><div id="msg" class="muted">—</div></div>
+  </section>
+</main>
+<script>
+let current = null, page = 1;
+const $ = id => document.getElementById(id);
+$('token').value = localStorage.getItem('gmToken') || '';
+function saveToken(){ localStorage.setItem('gmToken', $('token').value.trim()); refreshAll(); }
+async function api(path, opts){
+  const r = await fetch(path, Object.assign({headers:{'Content-Type':'application/json','X-GM-Token':$('token').value.trim()}}, opts||{}));
+  const data = await r.json().catch(()=>({ok:false,error:'响应不是 JSON'}));
+  if(!r.ok || data.ok === false) throw new Error(data.error || ('HTTP '+r.status));
+  return data;
+}
+function show(o){ $('msg').textContent = typeof o === 'string' ? o : JSON.stringify(o, null, 2); }
+async function act(fn){ try{ const r = await fn(); show(r.message || r); await refreshAll(false); if(current) await selectAccount(current, false); }catch(e){ show('错误：'+e.message); } }
+async function refreshAll(clearMsg = true){
+  try{
+    const st = await api('/api/status');
+    $('status').textContent = `账号 ${st.accounts} · 在线 ${st.online} · 房间 ${st.rooms} · 物品定义 ${st.items}`;
+    const {accounts} = await api('/api/accounts');
+    $('accounts').innerHTML = accounts.map(a =>
+      `<tr class="clickable ${a.accountKey===current?'sel':''}" onclick="selectAccount('${a.accountKey}')">
+       <td>${a.username}</td><td>${a.charName}</td><td>${a.level}</td><td>${a.gold}</td>
+       <td class="${a.online?'on':''}">${a.online?'在线':'—'}</td></tr>`).join('');
+    const room = await api('/api/room');
+    $('rooms').innerHTML = room.rooms.length ? room.rooms.map(r =>
+      `#${r.roomId} ${r.name} ${r.players}/${r.maxPlayers} ${r.isPlaying?'对局中':'等待'} map=${r.mapId}`).join('<br>')
+      : '当前没有房间';
+    if(clearMsg) show('已刷新');
+  }catch(e){ show('错误：'+e.message); }
+}
+async function selectAccount(key, clearMsg = true){
+  current = key;
+  const d = await api('/api/account?key=' + encodeURIComponent(key));
+  $('detailTitle').textContent = `${d.username}（${d.charName}，userId=${d.userId}，${d.online?'在线':'离线'}）`;
+  $('detail').textContent = `等级 ${d.level}（exp ${d.exp}）· 金币 ${d.gold} · 点券 ${d.cash} · 角色 ${d.bomber} · 胜/平/负 ${d.win}/${d.draw}/${d.lose} · 物品 ${d.inventory.length} 件`;
+  $('gold').value = d.gold; $('level').value = d.level;
+  $('inventory').innerHTML = d.inventory.map(e =>
+    `<tr><td>${e.itemId}</td><td>${e.name||''}</td><td>${e.count}</td><td>${e.equipped?e.equipSlot:'背包'}</td>
+     <td><button class="danger" onclick="deleteItem(${e.itemId})">删</button></td></tr>`).join('');
+  document.querySelectorAll('#accounts tr').forEach(tr => tr.classList.toggle('sel', tr.textContent.includes(d.username)));
+}
+function needAccount(){ if(!current){ show('先点左侧选择账号'); return false; } return true; }
+function setGold(){ if(needAccount()) act(()=>api('/api/account/gold',{method:'POST',body:JSON.stringify({accountKey:current,gold:+$('gold').value})})); }
+function setLevel(){ if(needAccount()) act(()=>api('/api/account/level',{method:'POST',body:JSON.stringify({accountKey:current,level:+$('level').value,expRemainder:0})})); }
+function giveItem(){ if(needAccount()) act(()=>api('/api/account/item/give',{method:'POST',body:JSON.stringify({accountKey:current,itemId:+$('giveId').value,count:+$('giveCount').value,mode:$('giveMode').value})})); }
+function deleteItem(id){ if(needAccount() && confirm('删除物品 '+id+'？')) act(()=>api('/api/account/item/delete',{method:'POST',body:JSON.stringify({accountKey:current,itemId:id})})); }
+function clearBag(){ if(needAccount() && confirm('清空该账号背包（保留已穿戴装备）？')) act(()=>api('/api/account/bag/clear',{method:'POST',body:JSON.stringify({accountKey:current,keepExpansion:true})})); }
+function broadcast(){ act(()=>api('/api/room/notice',{method:'POST',body:JSON.stringify({message:$('notice').value})})); }
+async function searchItems(p){
+  page = Math.max(1, p);
+  try{
+    const d = await api(`/api/items?q=${encodeURIComponent($('q').value)}&page=${page}&size=20`);
+    $('itemInfo').textContent = `共 ${d.total} 条，第 ${d.page} 页`;
+    $('items').innerHTML = d.items.map(e =>
+      `<tr><td>${e.itemId}</td><td>${e.name}</td><td>${e.category}</td>
+       <td><button class="ghost" onclick="$('giveId').value=${e.itemId}">填入发放</button></td></tr>`).join('');
+  }catch(e){ show('错误：'+e.message); }
+}
+refreshAll();
+</script>
+</body>
+</html>

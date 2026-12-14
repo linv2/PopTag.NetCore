@@ -1,0 +1,164 @@
+ConnEstablished: 0
+MultiServerInit: 1
+FirstInfoInit: 2
+LoginResult: 3
+AskFirstInfoResult: 4
+# 同為 op 4 的兩個變體: SessionInfoResult = 頻道連線 65B 全零版, UserSimpleInfoResult = 13B 版
+SessionInfoResult: 4
+UserSimpleInfoResult: 4
+NewUserResult: 5
+# EN 真實抓包: op 6 ReqConnectToSvr 的回應是 S→C op 7 (半截流暴力對齊 seq 解出),
+# 客戶端收到後才會關登入連線、新開連線到回應內 IP:port; TW 客戶端仍預期 op 6 (見 TW_5_send.yaml)
+ResConnectToSvr: 7
+ChannelsInfo: 10
+ChannelsExtraInfo: 11
+ChannelsState: 13
+ChannelsGameState: 14
+EnterLobbyStage: 15
+EnterShopStage: 17
+# op 20 = 本機玩家動態檔案快照 (CUserDynamicInfo::OnPacket 0x006E6109, 44B, count×43B 記錄),
+# 不是 RTT。EN 客戶端沒有任何以 op 20 發包的位置, 純 S→C。詳見 packet/UserDynamicInfo.kt
+UserDynamicInfo: 20
+ChatMessage: 21
+StageNotice: 22
+TeamChatMessage: 23
+ChatSystemNotice: 26
+Whisper: 27
+SystemMsg: 30
+CurseFilterTable: 51
+# S->C op 61 = multisvrn.ssd 通知块，nation=china 首连握手期望（处理 0x6bc6ef）
+MultiServerNotice: 61
+FirstInfoTail: 67
+UserSimpleInfo: 70
+# S->C op 74 = C->S op 68 查用户位置/状态的回应（REA 确认处理函数 0x4e9bd4 等）
+UserLocationResult: 74
+CreateSessionResult: 80
+JoinSessionResult: 81
+AutoJoinSessionResult: 82
+EnterSessionResult: 83
+JoinFreeSessionResult: 84
+RoomDetailInfo: 85
+CreatePracticeSessionResult: 89
+SetPlayer: 100
+RemovePlayer: 101
+SetPlayerReadyResult: 102
+SetSlotState: 107
+# C->S op 86 SelectColorReq 的应答 = S->C op 104 (CA.exe CSlotStage 0x4F480C / CPrepareStage 0x52A949 的 case 104,
+# 处理函数 0x4EFB48 / 0x51F196 会清除等待锁 6)。旧表沿袭 TW_5 写成 108 是错的: 108 实为 SelectMap。
+SelectColor: 104
+SelectBomber: 109
+# 房間內切換角色的回顯 (C→S op 87 的應答): 2B = E1(slot) E1(bomber),
+# 客戶端據此清除槽位等待鎖 [+0x2f64]==5 (CA.exe 0x4EFC96)
+SlotBomber: 105
+DoOpenCloseSlot: 110
+SelectMap: 108
+# op 115 = CPrepareStage::OnPacket 0x00527754: E1(code=0..7) 的房主限制提示
+# (0 BanChiefWarning / 1 BanChiefOddSlotWarning / 2 BanChiefExceedMaxPlayerWarning /
+#  3 BanChiefNotStart / 4 BanChiefOddSlot / 5 BanChiefNoPlay / 6 BanChiefTooMinSlotWarning /
+#  7 BanChiefTooMinSlot), 仅弹本地化文案, 尚未实现。
+#BanChiefWarning: 115
+LaunchGameStage: 170
+DoStartGame: 171
+# ----- battle -----
+SetBombState: 138
+SetBombStateBatch: 138
+DrillResult: 156
+DetonateBomb: 141
+TileBombExplode: 148
+BombKickThrow: 141
+MovableBoxMove: 142
+EatItemResult: 143
+EatObstacleResult: 144
+DynamicItemDrop: 295
+BomberDie: 159
+ReviveBomber: 160
+SetBomberState: 146
+BomberSpringJump: 146
+BomberDeathDrop: 146
+BomberDeathList: 146
+ThrowDart: 147
+InitGameResult: 169
+MonsterNextBoard: 169
+GameResult: 150
+BackToRoom: 155
+# ----- monster / stage clear (mode 14) -----
+MonsterStageEvent: 151
+MonsterHealth: 151
+MonsterBossLocked: 151
+MonsterSpeed: 151
+MonsterCreate: 177
+MonsterControl: 178
+MonsterDespawn: 179
+MonsterDropItem: 183
+MonsterLaser: 268
+# SetBomberEvent 原名佔位 op 361 (局內 +200 偏移系列的推測), 無對應 Packet 類;
+# 真實用途為 C→S op 106 的回顯 op 139 (見檔案末尾), 故不再保留 361 鍵。
+SetEffect: 362
+# MapEventSync 實測為 op 172 (tst.pcap stream4 sq=343~400 逐包 CRC8 驗證), 非 +200 偏移的 374。
+# 原名 ItemThrow 是錯的: CA.exe 0x00559FA1 處理器把它交給 CGameContext::OnEvent (0x00533DBE),
+# 按 eventId 激活地圖事件並播放 "Wave/Game/AirPlane1" 波, 與道具拋擲/AI 無關。
+MapEventSync: 172
+FirstSessionNotify: 193
+MyPageSlots: 200
+UserInventory: 198
+UserItemList: 320
+StringTableInit: 205
+DynamicMapInfo: 210
+PackageMapInit: 213
+CartList: 214
+# 真實伺服器在用、已從抓包原樣重放的 opcode (cap/chan_s2c_op*.bin, 生成工具見 AGENTS.md)
+# 語義已確認的用功能名 (RoomList=房間列表; SessionList 實為頻道在線用戶列表, 名字待改), 其餘維持 UnkNNN
+# (⚠️ 發送包函數名不可含下劃線 — OpcodeManager 的 filteredName 會截斷, yaml 鍵須與函數名全等)
+ChannelsNotice: 12
+PermissionInfo: 48
+ItemDef: 60
+ShopCatalog: 65
+ShopPackageMap: 66
+SessionList: 72
+UserInfoResult: 73
+QuestConfigTable: 78
+Unk78Result: 78
+RoomListUpdate: 86
+RoomList: 87
+ChangeStage: 97
+# op 122 = CUserDynamicInfo 的單值同步 (CUserDynamicInfo::Set 0x006E4E23, key = 本機玩家槽 0/1)
+UserDynamicInfoValue: 122
+ShopStringTable: 204
+FxConfig: 212
+MyPageInfo: 227
+CoupleStateSync: 247
+SelfUserInfo: 254
+ShopVersion: 261
+UserItemUpdate: 274
+Unk293: 293
+UserMarketMyItemList: 302
+UserMarketLucciSync: 305
+UserMarketCashSync: 306
+UserMarketRegisterResult: 308
+UserMarketStopResult: 309
+UserMarketItemList: 310
+UserMarketChangePriceResult: 311
+UserMarketBuyResult: 312
+UserInventoryInfo: 413
+WelcomeNotice: 423
+# 进练习房 (op 75) 回应链的 send 包 (tst.pcap 逆向; 同 op 多包名可并存, OpcodeManager 按函数名查表)
+PracticeSlotReady: 106
+SetSlotColor: 104
+PracticeSetPlayer: 105
+SetSlotFanfare: 114
+PracticeSetSlotAI: 103
+StartGameResult: 111
+GameStartMapInfo: 112
+GameStart: 136
+DynamicItemTable: 175
+DropItemWithArc: 173
+# 局内 AI/角色事件回显 (S→C op 139): 对每个 C→S op 106 回一个, 载荷由 op 106 字段生成
+SetBomberEvent: 139
+NpcEvent: 270
+NpcAvailability: 271
+RoomName: 113
+
+# ----- shop -----
+CashBalance: 201
+EnterShopResult: 259
+BuyItemResult: 202

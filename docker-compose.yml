@@ -1,0 +1,18 @@
+# BnbEmu .NET 10 服务端：docker compose up -d --build
+services:
+  bnbemu:
+    build: .
+    container_name: bnbemu
+    restart: unless-stopped
+    ports:
+      - "3838:3838/tcp"   # EN 客户端
+      - "3848:3848/tcp"   # china 客户端
+      - "47611:47611/tcp" # passport 登录
+      - "3839:3839/udp"   # UDP 握手
+      - "4849:4849/udp"   # UDP 握手（兜底）
+      - "3840-3847:3840-3847/udp" # 对局 UDP 中继
+    volumes:
+      # 存档数据库持久化：容器内 /app/bnb.db 对应宿主机 ./bnb.db，备份即停服复制该文件。
+      - ./bnb.db:/app/bnb.db
+      # 配置可按需挂载覆盖（改 serverIp 为公网 IP 等），默认用镜像内 Config.yaml。
+      # - ./Config.yaml:/app/Config.yaml:ro
