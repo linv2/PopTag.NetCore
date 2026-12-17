@@ -127,6 +127,8 @@ public sealed record SetPlayerPacket(
     int SlotBomber = (int)CharacterType.Boz,
     int SlotColor = 0,
     int NamePlateStyle = 0,
+    int LevelIconEffect = AppearanceRules.DefaultLevelIconEffectItemId,
+    int GradeDecoStyle = AppearanceRules.NoGradeDecoStyle,
     int EnterEffectId = AppearanceRules.NoFanfareStyle,
     SlotAccessories? Accessories = null) : OutboundPacket
 {
@@ -155,6 +157,8 @@ public sealed record SetPlayerPacket(
             SlotBomber: slot?.Bomber ?? (int)CharacterType.Boz,
             SlotColor: slot?.Color ?? 0,
             NamePlateStyle: AppearanceRules.NamePlateStyle(equips),
+            LevelIconEffect: AppearanceRules.LevelIconEffectItemId(equips),
+            GradeDecoStyle: AppearanceRules.GradeDecoStyle(equips),
             EnterEffectId: AppearanceRules.FanfareStyle(equips),
             Accessories: SlotAccessories.FromEquips(equips));
     }
@@ -187,14 +191,16 @@ public sealed record SetPlayerPacket(
         writer.WriteByte(0);
         writer.WriteInt32(0);
         writer.WriteUInt16(Level);
-        writer.WriteInt32(0);
+        // 勋章效果物品 item_id（与 op72/op254 同字段；此前写 0，客户端清空
+        // Rotate/Twinkle 特效，房间列表里勋章效果不生效）。
+        writer.WriteInt32(LevelIconEffect);
         writer.WriteInt32(NamePlateStyle);
         writer.WriteInt32(0);
         writer.WriteInt32(0);
         writer.WriteByte(0);
         writer.WriteInt32(0);
         writer.WriteUInt16(0);
-        writer.WriteUInt16(0);
+        writer.WriteUInt16(GradeDecoStyle);
         writer.WriteUInt16(0);
         writer.WriteUInt16(0);
 

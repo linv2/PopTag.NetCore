@@ -100,3 +100,28 @@
     - `Advanced Swish`（`920000001`, `category = 20`）预览走 `sub_5BF580`：若当前残影为 `255`，会先调 `sub_5BF15A(skin_id, target_char_id, 0)` 临时开基础残影打底，再调 `sub_5BF15A(skin_id, target_char_id, param)` 叠加高级标志；因此必须配 `skin_id = -1, target_char_id = 8, param = 1`。
   - **Stripe Swish（`param = 3`）客户端角色限制**：`MotionBlur/StripeBlur{,Static,Adjust}.bin`（与 `RainbowBlur*`）均只有 **48 帧**（经典角色 `bomberId = 0..11` × 4 方向）。在 `sub_4669EE` 中，`Rainbow` 对 `bomberId >= 20` 有回退到 `dir`（0~3 帧）的兜底，而 `Stripe` 直接取 `frameIdx = dir + 4 * bomberId` **无任何兜底**；`bomberId >= 12` 时 `CGameObjectTemplate::sub_47AFCB` 越界静默返回无画面（`Glitter/Love/Clover` 使用角色无关粒子贴图，全角色可用）。
 
+- **商城图标/预览资源键与「加载中图、预览变灰穿不上」（2026-12-17 静态核对）**：
+  - 图标键分两路：cat 9/17 与套装 21~26 直接读目录 `desc`（`0x00661BE6`），
+    cat 33 定义图标为空串回落 `desc`，其余按 op 60 定义 `category+skin/target/param`
+    拼键（`0x0067688A` 跳转表：cat19 `Icon/A{组}_{部位}_{param}icon`、cat12
+    `Icon/CharDeco_{部位字母}{param:04d}Icon`、cat10 `Icon/Slot{target:02d}_{skin:04d}Icon`、
+    cat18 `Icon/ItemIDdeco_C{skin:03d}`、cat14 `Icon/Bomb{param:03d}icon`、cat3
+    `Icon/Emotion_{组字母}{param:03d}Icon`、cat4 `Icon/Fanfare{skin:03d}icon` 等）。
+    拼键后 `0x006503A3` 查资源缓存/加载，查不到回落占位图 `Icon/Slot000`
+    （表情回落 `Shop/Emot*` 组图，desc 路回落 `Icon/Set_defaulticon`）——
+    「加载中图片」即 Slot000 占位。目录瘦身曾把 cat 9/21/22/23/33 的 desc 清空，
+    高级票/双倍卡/套装图标因此回落套装默认图，已改为保留 desc 下发。
+  - 点击预览纯客户端本地试穿，不发 C→S：`0x005D1507` → 套装经 packagemap
+    展开子商品 → `0x005CEE70` 按 category 分派（cat19/12/10/14/3/4/20/28/29，
+    cat18/28/5/6 另走 `0x005CE6D9` 名牌/段位/勋章预览），只读定义
+    skin/target/param 拼本体记录名加载；本体查不到加载函数直接返回
+    （纸娃娃 `0x00458AEB`、CharDeco `0x0046A19A`），表现为预览变灰/人物没穿上。
+    cat19 skin 在 10..18 时另有 `0x005CE4A3` 门控（未拥有对应角色卡弹提示不试穿）；
+    其它角色的纸娃娃预览槽图标半透明灰显。
+  - 全量核对 12054 行目录对英文版 fx/CharTE/EmoTE 记录：图标键缺失仅 41 行
+    （cat1 战斗道具 13 行走 ItemAttr 名称变换、表情 7-555 共 27 行回落组图、
+    纸娃娃 979033001 一行 Slot000）；本体缺失的可预览物品 40 件
+    （CharDeco 12 + 纸娃娃 1 + 表情 7-555 27）已按隐藏水泡样式同一机制
+    只保留定义、不进下发目录（`ShopCatalogData.MissingBodyItemIds`）。
+    表情本体按当前角色拼（op 60 已把 cat3 skin 重写为当前 bomber），
+    当前角色 ≥8 时英文版无对应 Emotion 记录，表情预览整体无本体，服务端无字段可修。

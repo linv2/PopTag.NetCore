@@ -302,7 +302,8 @@ public sealed class SqlitePlayerRepositoryTest : IDisposable
         var playerColumns = TableInfo(raw, "players");
         Assert.Equal(
             "user_id,username,username_key,char_name,level,exp,lucci,cash,win,draw,lose,"
-            + "motto,favorite,bomber,inventory_json,updated_at",
+            + "motto,favorite,bomber,inventory_json,updated_at,"
+            + "gender,profile_public,birthday,couple_notice,couple_message",
             string.Join(",", playerColumns.Select(c => c.Name)));
         Assert.Equal("INT", playerColumns[0].Type);
         Assert.Equal("VARCHAR(64)", playerColumns[1].Type);
@@ -324,7 +325,8 @@ public sealed class SqlitePlayerRepositoryTest : IDisposable
         using var dup = raw.CreateCommand();
         dup.CommandText = """
             INSERT INTO players SELECT 20000, 'SCHEMA_USER', 'schema_user', char_name, level, exp,
-                lucci, cash, win, draw, lose, motto, favorite, bomber, inventory_json, updated_at
+                lucci, cash, win, draw, lose, motto, favorite, bomber, inventory_json, updated_at,
+                gender, profile_public, birthday, couple_notice, couple_message
             FROM players WHERE username_key = 'schema_user';
             """;
         Assert.Throws<SqliteException>(() => dup.ExecuteNonQuery());

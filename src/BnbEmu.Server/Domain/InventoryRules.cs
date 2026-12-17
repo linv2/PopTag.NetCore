@@ -53,7 +53,8 @@ public static class InventoryRules
         ItemCategory.CharacterModel => 8,
         1 => 8,
         2 or 9 or 20 or 33 or 36 or 41 => 7,
-        ItemCategory.Fanfare or 5 or 6 or ItemCategory.SlotDeco or ItemCategory.IdDeco or 28
+        ItemCategory.Fanfare or ItemCategory.LevelIconEffect or 6 or ItemCategory.SlotDeco
+            or ItemCategory.IdDeco or ItemCategory.GradeDeco
             or ItemCategory.LadderDeco => 9,
         ItemCategory.CharDeco or ItemCategory.Bomb => 10,
         ItemCategory.AdvanceCard => 6,

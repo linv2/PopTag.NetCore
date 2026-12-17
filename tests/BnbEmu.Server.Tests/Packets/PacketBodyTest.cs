@@ -30,7 +30,7 @@ public class PacketBodyTest
     {
         var registry = new PacketRegistry(OpcodeTable.LoadFromDataDirectory());
         PacketRegistration.RegisterAll(registry);
-        Assert.Equal(124, registry.SendPacketCount);
+        Assert.Equal(126, registry.SendPacketCount);
         Assert.Equal(
             new[]
             {

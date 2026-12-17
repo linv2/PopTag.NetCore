@@ -5,7 +5,11 @@ using BnbEmu.Server.Protocol;
 namespace BnbEmu.Server.Packets.Lobby;
 
 // 频道在线用户条目：名令牌 + 等级等固定栏位（与 SelfUserInfoEntry 同布局的精简版）。
-// MaxCount 写入等级图标特效位（抓包 50）；ListItemBg 名牌序号；Grade 段位；State2 段位子档位。
+// MaxCount 是勋章效果（等级图标特效）物品 item_id（官方默认 50，客户端
+// 0x00694982 查定义后叠加 Level/Rotate+Twinkle，填 0 清空特效）；
+// ListItemBg 名牌序号（cat18 IDDeco 的 SkinId，客户端按 IDDeco/IDDeco_C%03d
+// 载入贴图画在名字底框，0 = 未穿戴）；Grade 段位档位（1..10，0 无段位）；
+// State2 段位背景样式号（cat28 GradeDeco 的 target_char_id，0 = 未穿戴）。
 public sealed record SessionEntry(
     string Name,
     int Level,
@@ -14,6 +18,14 @@ public sealed record SessionEntry(
     int Grade = 0,
     int State2 = 0)
 {
+    // 从玩家档案快照：勋章效果物品、名牌序号、段位背景样式均取已穿戴装备。
+    // 此前真实条目只填名字+等级，外观字段恒 0/默认值，列表里勋章效果不生效。
+    public static SessionEntry FromDomain(PlayerProfile profile) =>
+        new(profile.CharName, profile.Level,
+            MaxCount: AppearanceRules.LevelIconEffectItemId(profile),
+            ListItemBg: AppearanceRules.NamePlateStyle(profile),
+            State2: AppearanceRules.GradeDecoStyle(profile));
+
     internal void Write(ref PacketWriter writer)
     {
         var token = SsdCodec.EncodeName(Name);
@@ -60,7 +72,7 @@ public sealed record SessionListPacket(IReadOnlyList<SessionEntry>? Entries = nu
     // 按真实在线玩家快照生成；无在线玩家回落抓包样本。
     public static SessionListPacket FromDomain(IEnumerable<PlayerProfile> onlinePlayers)
     {
-        var live = onlinePlayers.Select(p => new SessionEntry(p.CharName, p.Level)).ToArray();
+        var live = onlinePlayers.Select(SessionEntry.FromDomain).ToArray();
         return new SessionListPacket(live.Length == 0 ? SampleEntries : live);
     }
 

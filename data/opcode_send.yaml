@@ -33,6 +33,8 @@ UserSimpleInfo: 70
 # S->C op 74 = C->S op 68 查用户位置/状态的回应（REA 确认处理函数 0x4e9bd4 等）
 UserLocationResult: 74
 CreateSessionResult: 80
+# 同为 op 80：CChatStage 舞台分发为喇叭顶部广播（解码 0x4E68F6），与开房回应按舞台区分
+SpeakerBroadcast: 80
 JoinSessionResult: 81
 AutoJoinSessionResult: 82
 EnterSessionResult: 83
@@ -125,6 +127,7 @@ ChangeStage: 97
 UserDynamicInfoValue: 122
 ShopStringTable: 204
 FxConfig: 212
+OtherUserAvatar: 223
 MyPageInfo: 227
 CoupleStateSync: 247
 SelfUserInfo: 254

@@ -306,6 +306,49 @@ public sealed class PlayerService
         }
     }
 
+    /// <summary>
+    /// 扣减背包未穿戴消耗品（喇叭等）：数量不足整单拒绝不误扣；
+    /// 成功落库并回剩余数量（扣到 0 删除条目）。
+    /// </summary>
+    public bool TryConsumeItem(int userId, int itemId, int count, out int remaining)
+    {
+        remaining = 0;
+        if (count <= 0)
+        {
+            return false;
+        }
+
+        var profile = Repository.FindByUserId(userId);
+        if (profile is null)
+        {
+            return false;
+        }
+
+        lock (profile)
+        {
+            var inventory = profile.MutableInventory;
+            var index = inventory.FindIndex(e => e.ItemId == itemId && !e.IsEquipped);
+            if (index < 0 || inventory[index].Count < count)
+            {
+                remaining = index < 0 ? 0 : inventory[index].Count;
+                return false;
+            }
+
+            remaining = inventory[index].Count - count;
+            if (remaining == 0)
+            {
+                inventory.RemoveAt(index);
+            }
+            else
+            {
+                inventory[index] = inventory[index] with { Count = remaining };
+            }
+
+            Repository.Save(profile);
+            return true;
+        }
+    }
+
     /// <summary>校验余额并扣款；失败返回对应结果（未扣款），成功返回 null。调用方须持有档案锁。</summary>
     private static PurchaseResult? TryCharge(PlayerProfile profile, ShopCurrency currency, int unitPrice)
     {
@@ -442,6 +485,71 @@ public sealed class PlayerService
                 UnequippedSlots: unequippedSlots,
                 AddedToBag: addedToBag,
                 RemovedFromBag: removedFromBag);
+        }
+    }
+
+    /// <summary>
+    /// 保存 MyPage 提交的个人资料（C→S op 65）：昵称、性别（0=男 1=女）、
+    /// 个人介绍、个人信息公开开关、生日、情侣/单身宣言 A。
+    /// 昵称校验对齐客户端提交前检查（CA.exe sub_5DFC72：昵称长度 1..12，
+    /// 介绍长度上限 90）；重名（不区分大小写、排除本人）拒绝，
+    /// 避免按名查找串号。任一校验失败整单不落库，返回 false。
+    /// </summary>
+    public bool UpdateProfileInfo(
+        int userId,
+        string nickname,
+        int gender,
+        string motto,
+        bool profilePublic,
+        string birthday,
+        string coupleNotice)
+    {
+        var profile = Repository.FindByUserId(userId);
+        if (profile is null)
+        {
+            return false;
+        }
+
+        var name = nickname.Trim();
+        if (name.Length is < 1 or > 12 || motto.Length > 90 ||
+            birthday.Length > 64 || coupleNotice.Length > 256)
+        {
+            return false;
+        }
+
+        var existing = Repository.FindByCharName(name);
+        if (existing is not null && existing.UserId != userId)
+        {
+            return false;
+        }
+
+        lock (profile)
+        {
+            profile.CharName = name;
+            profile.Gender = gender != 0 ? 1 : 0;
+            profile.Motto = motto;
+            profile.ProfilePublic = profilePublic;
+            profile.Birthday = birthday;
+            profile.CoupleNotice = coupleNotice;
+            Repository.Save(profile);
+            return true;
+        }
+    }
+
+    /// <summary>保存情侣共同留言 B（C→S op 291，op65 后条件补发）。</summary>
+    public bool UpdateCoupleMessage(int userId, string coupleMessage)
+    {
+        var profile = Repository.FindByUserId(userId);
+        if (profile is null || coupleMessage.Length > 256)
+        {
+            return false;
+        }
+
+        lock (profile)
+        {
+            profile.CoupleMessage = coupleMessage;
+            Repository.Save(profile);
+            return true;
         }
     }
 

@@ -68,13 +68,45 @@ public sealed class UserInfoHandler(GameContext game, ILogger<UserInfoHandler>? 
 // 防抖避免重复回包；第二次打开只发 op 301 与 op 66，由 op 66 唤醒弹窗。
 internal static class UserInfoSender
 {
-    // 在线状态行取值（原 PRESENCE_*）：0 未登录 / 10 在频道内 / 房间号哨兵 0xFFFF 不在任何房间。
-    public const int PresenceNotLoggedIn = 0;
-    public const int PresenceInChannel = 10;
-    public const int PresenceNoRoom = 0xFFFF;
+    // 在线状态行取值（原 PRESENCE_*）：0 未登录 / 10 在频道内 / 11 商城 /
+    // 房间号哨兵 0xFFFF 不在任何房间（频道等待室）。
+    public const int PresenceNotLoggedIn = Presence.NotLoggedIn;
+    public const int PresenceInChannel = Presence.InChannel;
+    public const int PresenceInShop = Presence.InShop;
+    public const int PresenceNoRoom = Presence.NoRoom;
 
-    // 频道名固定取第一个频道（原 EN_CHANNELS.first().name）。
+    // 单频道改造后唯一频道名，与频道表保持一致。
     private const string FirstChannelName = "PopTag-Forever";
+
+    // 玩家信息面板的在线状态快照：状态码 + 频道名 + 房间号/房间名 + 广场标记。
+    internal sealed record PresenceSnapshot(
+        int State, string ChannelName, int RoomIndex, string RoomName, bool InSquare);
+
+    // 按目标真实会话解析在线状态：无会话=离线；商城舞台=11；广场=10+广场标记；
+    // 在房间（等待或对局中）=10+真实房号/房名；其余在线=10+等待室哨兵。
+    // knownRoom 供房间槽位 Bot 等无会话但确实在房内的目标使用。
+    // TODO 待逆向确认：协议未见「房间等待/对局中」独立字段，两者统一 In room 显示。
+    internal static PresenceSnapshot ResolvePresence(
+        GameContext game, ClientSession? targetSession, Game.Room? knownRoom = null)
+    {
+        if (targetSession is null && knownRoom is null)
+        {
+            return new PresenceSnapshot(PresenceNotLoggedIn, "", PresenceNoRoom, "", false);
+        }
+
+        var room = knownRoom ??
+                   (targetSession is null
+                       ? null
+                       : HandlerSupport.RoomOf(targetSession) ?? game.RoomOf(targetSession) as Game.Room);
+        var stage = targetSession?.Stage ?? HandlerSupport.RoomStage;
+        var state = stage == HandlerSupport.ShopStage ? PresenceInShop : PresenceInChannel;
+        return new PresenceSnapshot(
+            State: state,
+            ChannelName: FirstChannelName,
+            RoomIndex: room?.SessionId ?? PresenceNoRoom,
+            RoomName: room?.Name ?? "",
+            InSquare: stage == 20);
+    }
 
     private const long DebounceMs = 500;
 
@@ -92,6 +124,16 @@ internal static class UserInfoSender
                 Param1: 1,
                 Param2: 0))
             .ToArray();
+
+    // 名片头像物品：已穿戴纸娃娃（cat 19 → 装备大类 5）子槽 0 的物品 id。
+    // 自己名片客户端从本地库存 equip[5][0] 取图（sub_5DED92），
+    // 他人名片只能靠名片包 +0x11C 字段（sub_5DE6E0），此前恒填 0 故头像空白。
+    // 未穿戴纸娃娃时回 0，与自己名片无头像表现一致，不编造默认图。
+    private static int AvatarItemIdOf(IReadOnlyList<UserItemEntry> inventory) =>
+        inventory.FirstOrDefault(e =>
+            e.IsEquipped && e.ItemId != 0 &&
+            e.EquipSlot!.Value % InventoryRules.EquipSlotsPerGroup == 0 &&
+            InventoryRules.GroupOfItem(e.ItemId) == 5)?.ItemId ?? 0;
 
     public static void SendUserInfo(
         GameContext game, ClientSession session, int slotIndex = 0, ILogger? logger = null)
@@ -118,6 +160,7 @@ internal static class UserInfoSender
         // 超过 1 会堆越界崩溃，必须夹到 0..1。
         var safeSlotIndex = Math.Clamp(slotIndex, 0, 1);
 
+        var presence = ResolvePresence(game, session);
         var inventory = player?.Inventory ?? StarterKit.DefaultInventory();
         var equips = BuildEquipEntries(inventory);
         if (equips.Count > 0)
@@ -138,10 +181,12 @@ internal static class UserInfoSender
             IsSelf: true,
             SlotIndex: safeSlotIndex,
             CharacterName: charName,
-            Gender: 0,
+            Gender: player?.Gender ?? 0,
             Motto: player?.Motto ?? "",
-            GuildName: "",
-            GuildRank: 0,
+            Birthday: player?.Birthday ?? "",
+            ProfilePublic: player?.ProfilePublic ?? true,
+            CoupleNotice: player?.CoupleNotice ?? "",
+            CoupleMessage: player?.CoupleMessage ?? "",
             Win: player?.Win ?? 0,
             Draw: player?.Draw ?? 0,
             Lose: player?.Lose ?? 0,
@@ -155,16 +200,23 @@ internal static class UserInfoSender
             RankedDraw: player?.Draw ?? 0,
             RankedLose: player?.Lose ?? 0,
             Level: player?.Level ?? PlayerProfile.DefaultLevel,
+            AvatarItemId: AvatarItemIdOf(inventory),
             Favorite: player?.Favorite ?? PlayerProfile.DefaultFavorite,
-            SweetieName: "",
+            // +0x2C 目标名：自己名片仅名字控件用，不触发 op 288 立绘回查。
+            TargetNameForAvatar: charName,
             Equips: equips,
-            // 单机版自己固定显示「在当前频道」（状态 10），房间号默认哨兵值停在频道等待室。
-            PresenceState: PresenceInChannel,
-            ChannelName: FirstChannelName));
+            // 自己也按真实会话状态显示：在房间带真实房号/房名，商城/广场各走对应标记，
+            // 大厅为频道等待室，不再固定写等待室。
+            PresenceState: presence.State,
+            ChannelName: presence.ChannelName,
+            RoomIndex: presence.RoomIndex,
+            RoomName: presence.RoomName,
+            InSquare: presence.InSquare));
     }
 
-    // 下发其他玩家的详细资料（他人名片）：优先从房间槽位或档案仓储查找；
-    // 查不到时 presence 走默认值（未登录），与真实服务器「对方不在线」表现一致。
+    // 下发其他玩家的详细资料（他人名片）：优先从查看者所在房间槽位或档案仓储查找，
+    // 在线状态按目标真实会话解析（在线/商城/广场/房间号/房名），离线回未登录；
+    // 查无此人不编造战绩/经验/装备，全部回零值 + 未登录，避免脏数据误导面板。
     public static void SendOtherUserInfo(GameContext game, ClientSession session, string targetCharName)
     {
         var room = HandlerSupport.RoomOf(session);
@@ -174,25 +226,36 @@ internal static class UserInfoSender
                 targetCharName,
                 StringComparison.OrdinalIgnoreCase));
         var targetPlayer = (targetSlot is null ? null : HandlerSupport.ProtocolProfile(game, targetSlot)) ??
-                           game.Players.FindByCharName(targetCharName);
+                           (string.IsNullOrWhiteSpace(targetCharName)
+                               ? null
+                               : game.Players.FindByCharName(targetCharName));
 
-        var equips = BuildEquipEntries(targetPlayer?.Inventory ?? StarterKit.DefaultInventory());
-        var win = targetPlayer?.Win ?? 10;
+        // 目标在线会话（真人）；房间槽位 Bot 无会话，但确实在房内，按所在房间显示。
+        var targetSession = targetPlayer is null
+            ? null
+            : game.ConnectedClients().FirstOrDefault(c => c.PlayerId == targetPlayer.UserId);
+        var knownRoom = targetSession is null && targetSlot?.BotOccupant is not null ? room : null;
+        var presence = ResolvePresence(game, targetSession, knownRoom);
+
+        var equips = targetPlayer is null
+            ? Array.Empty<UserEquipEntry>()
+            : BuildEquipEntries(targetPlayer.Inventory);
+        var win = targetPlayer?.Win ?? 0;
         var draw = targetPlayer?.Draw ?? 0;
-        var lose = targetPlayer?.Lose ?? 5;
-        var exp = targetPlayer?.Exp ?? 500;
-        var expPercent = targetPlayer is null
-            ? Math.Clamp(exp, 0, AppearanceRules.ExpPercentMax)
-            : AppearanceRules.ExpPercent(targetPlayer);
+        var lose = targetPlayer?.Lose ?? 0;
+        var exp = targetPlayer?.Exp ?? 0;
+        var expPercent = targetPlayer is null ? 0 : AppearanceRules.ExpPercent(targetPlayer);
 
         session.Send(new UserInfoResultPacket(
             IsSelf: false,
             SlotIndex: 0,
-            CharacterName: targetCharName,
-            Gender: 0,
-            Motto: targetPlayer?.Motto is { Length: > 0 } motto ? motto : PlayerProfile.DefaultMotto,
-            GuildName: "",
-            GuildRank: 0,
+            CharacterName: targetPlayer?.CharName ?? targetCharName,
+            Gender: targetPlayer?.Gender ?? 0,
+            Motto: targetPlayer?.Motto ?? "",
+            Birthday: targetPlayer?.Birthday ?? "",
+            ProfilePublic: targetPlayer?.ProfilePublic ?? true,
+            CoupleNotice: targetPlayer?.CoupleNotice ?? "",
+            CoupleMessage: targetPlayer?.CoupleMessage ?? "",
             Win: win,
             Draw: draw,
             Lose: lose,
@@ -205,9 +268,18 @@ internal static class UserInfoSender
             RankedWin: win,
             RankedDraw: draw,
             RankedLose: lose,
-            Level: targetPlayer?.Level ?? PlayerProfile.DefaultLevel,
-            Favorite: targetPlayer?.Favorite ?? PlayerProfile.DefaultFavorite,
-            SweetieName: "",
-            Equips: equips));
+            Level: targetPlayer?.Level ?? 0,
+            AvatarItemId: targetPlayer is null ? 0 : AvatarItemIdOf(targetPlayer.Inventory),
+            Favorite: targetPlayer?.Favorite ?? "",
+            // +0x2C 目标名：客户端据此发 op 288 回查 op 223 本人装扮立绘，
+            // 亦为立绘名字标签；此前恒空串故对方装扮形象空白。查无此人填请求名，
+            // op 288 查不到不回包，立绘保持空白。
+            TargetNameForAvatar: targetPlayer?.CharName ?? targetCharName,
+            Equips: equips,
+            PresenceState: presence.State,
+            ChannelName: presence.ChannelName,
+            RoomIndex: presence.RoomIndex,
+            RoomName: presence.RoomName,
+            InSquare: presence.InSquare));
     }
 }

@@ -42,6 +42,7 @@ public static class PacketRegistration
         registry.RegisterSend<QuestConfigTablePacket>();
         registry.RegisterSend<ResConnectToSvrPacket>();
         registry.RegisterSend<SessionInfoResultPacket>();
+        registry.RegisterSend<SpeakerBroadcastPacket>();
         registry.RegisterSend<StageNoticePacket>();
         registry.RegisterSend<TeamChatMessagePacket>();
         registry.RegisterSend<Unk293Packet>();
@@ -138,6 +139,7 @@ public static class PacketRegistration
         registry.RegisterSend<UserItemListPacket>();
         // User
         registry.RegisterSend<CoupleStateSyncPacket>();
+        registry.RegisterSend<OtherUserAvatarPacket>();
         registry.RegisterSend<MyPageInfoPacket>();
         registry.RegisterSend<MyPageSlotsPacket>();
         registry.RegisterSend<UserDynamicInfoPacket>();

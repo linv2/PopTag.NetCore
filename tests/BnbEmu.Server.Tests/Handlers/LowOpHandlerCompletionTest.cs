@@ -119,11 +119,7 @@ public sealed class LowOpHandlerCompletionTest
         {
             w.WriteInt32(42); w.WriteByte(1); w.WriteString("guild hi");
         }));
-        yield return (72, B(w =>
-        {
-            w.WriteByte(0); w.WriteByte(3); w.WriteByte(2);
-            w.WriteString("line1"); w.WriteString("line2"); w.WriteByte(1);
-        }));
+        // op 72 喇叭已实现真实广播/扣减（见 ChatMessageTest），不再属审计空消费。
         yield return (93, B(w => w.WriteString("NewRoomName")));
         yield return (96, B(w => w.WriteString("channel hi")));
 

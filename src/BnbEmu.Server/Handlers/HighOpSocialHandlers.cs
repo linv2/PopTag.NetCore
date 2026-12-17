@@ -82,27 +82,28 @@ public sealed class CoupleInfoHandler(GameContext game, ILogger? logger = null)
     }
 }
 
-// op 291 ModifyInfoExtraReq：修改资料后补发某变更字段（组包 0x5e2d5b）。
-// payload 前缀 E1 S（变长/条件字段见未钉死点，审计只解前缀并记剩余字节）。
-// 置信度：推测。等待锁：未知。未钉死点：字段具体哪项未钉死;串敏感只记长度。
-public sealed record ModifyInfoExtraRequest(int Unknown0, int String1Length, int RestLength, int TotalLength, bool ParseFailed) : IInboundPacket<ModifyInfoExtraRequest>
+// op 291 ModifyInfoExtraReq：op65 后条件补发情侣共同留言 B（组包 0x5E2F44）。
+// payload E1(主人索引) Str(宣言B明文串)。客户端仅当 edit B 文本与名片结构体
+// +0x1F0 原值不同才发；服务端不回填时 edit B 恒为 18 字默认文案、每次修改都重发
+// （队长实测三次均带 op291）。落库并在 op73 名片回填同一文本后不再重发。
+public sealed record ModifyInfoExtraRequest(int OwnerIndex, string CoupleMessage, int RestLength, int TotalLength, bool ParseFailed) : IInboundPacket<ModifyInfoExtraRequest>
 {
     public static ModifyInfoExtraRequest Parse(ref PacketReader reader)
     {
         var totalLength = reader.Remaining;
-        var unknown0 = -1;
-        var string1Length = -1;
+        var ownerIndex = -1;
+        var coupleMessage = "";
         try
         {
-            unknown0 = AuditParse.ByteOrNeg(ref reader);
-            string1Length = AuditParse.StringLengthOrNeg(ref reader);
+            ownerIndex = AuditParse.ByteOrNeg(ref reader);
+            coupleMessage = AuditParse.StringOrEmpty(ref reader);
         }
         catch (ProtocolException)
         {
-            return new ModifyInfoExtraRequest(unknown0, string1Length, reader.Remaining, totalLength, true);
+            return new ModifyInfoExtraRequest(ownerIndex, coupleMessage, reader.Remaining, totalLength, true);
         }
 
-        return new ModifyInfoExtraRequest(unknown0, string1Length, reader.Remaining, totalLength, false);
+        return new ModifyInfoExtraRequest(ownerIndex, coupleMessage, reader.Remaining, totalLength, false);
     }
 }
 
@@ -111,10 +112,14 @@ public sealed class ModifyInfoExtraHandler(GameContext game, ILogger? logger = n
 {
     public void Handle(ClientSession session, ModifyInfoExtraRequest request)
     {
-        _ = game;
+        var saved = !request.ParseFailed &&
+                    session.PlayerId is { } playerId &&
+                    game.Players.UpdateCoupleMessage(playerId, request.CoupleMessage);
         AuditLog.Log(
-            logger, "ModifyInfoExtra", 291, "修改资料后补发某变更字段",
-            request.ParseFailed ? "payload解析失败" : $"f0={request.Unknown0} s1Len={request.String1Length} rest={request.RestLength}",
+            logger, "ModifyInfoExtra", 291, "情侣共同留言B",
+            request.ParseFailed
+                ? "payload解析失败"
+                : $"f0={request.OwnerIndex} 宣言B长={request.CoupleMessage.Length} rest={request.RestLength} 保存={saved}",
             request.TotalLength, session);
     }
 }

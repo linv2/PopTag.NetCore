@@ -98,6 +98,10 @@ public static class ItemCategory
     // 4 = 胜利/庆祝动画（Item/Fanfare###）
     public const int Fanfare = 4;
 
+    // 5 = 勋章效果/等级图标特效（MyPage 槽 MPDecoSlot06「勋章效果」；客户端
+    // 0x00694982 按 item_id 查定义，skin→Level/Rotate%03d、param→Level/Twinkle%03d）
+    public const int LevelIconEffect = 5;
+
     // 10 = 装扮背景 / 旗帜 / 边框（Item/ShopDeco，大类 9，槽位 216~239）
     public const int SlotDeco = 10;
 
@@ -110,7 +114,9 @@ public static class ItemCategory
     // 14 = 水泡皮肤（Item/Bomb，大类 10，但 op 100 只认尾部 f32 = param）
     public const int Bomb = 14;
 
-    // 15 = 喇叭等消耗品（Item/ItemSpeaker；基础角色卡 itemId=1 Dao 也落这类，不可穿戴）
+    // 15 = 喇叭等消耗品（Item/ItemSpeaker；基础角色卡 itemId=1 Dao 也落这类，不可穿戴。
+    // megaphone 对话框按 (cat=15, param) 查定义取 name 作图标记录名，param 即喇叭变体键
+    // 0..11；Dao 的 param 必须为 -1 避开变体键，否则先匹配到 Dao、图标名 "Dao" 无记录而空白）
     public const int Speaker = 15;
 
     // 16 = 进阶角色卡（如 2082 蓝妹妹，大类 6，槽位 144~167）
@@ -125,9 +131,28 @@ public static class ItemCategory
     // 20 = 超级幻影
     public const int AdvanceBlur = 20;
 
+    // 28 = 段位背景（GradeDeco/GradeDeco_S###，大类 9；target_char_id 即 S### 样式号）
+    public const int GradeDeco = 28;
+
     // 29 = 天梯段位装饰（LadderDeco/LadderDeco_*，大类 9）
     public const int LadderDeco = 29;
 
     // 31 = 情侣戒指（Item/ItemCoupleRing##）
     public const int CoupleRing = 31;
+
+    // 9 = 高级票（Item/PremiumTicketDay/Month）。客户端商城图标不走 op 60 定义表，
+    // 直接拿目录 desc 当资源名（CA.exe 0x00661BE6：cat 9/17 与套装类走 desc 分支），
+    // 下发目录时 desc 不得精简清空，否则图标回落 Icon/Set_defaulticon。
+    public const int PremiumTicket = 9;
+
+    // 21/22/23 = 商城套装（desc 恒为 Icon/Set_defaulticon，子商品经 op 66 展开）。
+    // 与 cat 9 同理，客户端图标直接读目录 desc，下发时须保留。
+    public const int ShopSet21 = 21;
+    public const int ShopSet22 = 22;
+    public const int ShopSet23 = 23;
+
+    // 33 = 双倍经验/金币卡（Item/DoubleExp01 等）。op 60 定义图标构建对 cat 33
+    // 返回空串（CA.exe 0x0067688A 跳转表 case 0），商城图标回落目录 desc，
+    // 下发时 desc 不得精简清空。
+    public const int DoubleCard = 33;
 }

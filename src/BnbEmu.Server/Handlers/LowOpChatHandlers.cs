@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
 using BnbEmu.Server.Networking;
+using BnbEmu.Server.Packets;
+using BnbEmu.Server.Packets.User;
 using BnbEmu.Server.Protocol;
 
 namespace BnbEmu.Server.Handlers;
@@ -161,36 +163,47 @@ public sealed class GuildChatHandler(GameContext game, ILogger? logger = null)
     }
 }
 
-// op 72 SpeakerReq：喇叭道具多行喊话（组包 0x4de252，与 S→C 72 用户列表无关）。
-// payload E1(喇叭类型) E1(样式/颜色 0..5) E1(行数) Str×行数 E1(尾标志，疑广场/大厅)。
-// 喊话文本只记长度。置信度高。
+// op 72 SpeakerReq：喇叭道具多行喊话（组包 0x4DE0F9，与 S→C 72 用户列表无关）。
+// payload E1(喇叭类型) E1(样式/颜色 0..5) E1(行数) 令牌串×行数 E1(尾标志，疑广场/大厅)。
+// 客户端组包前已本地校验并扣减喇叭（每行 1 个，0x4DE161 起查 cat15 库存），
+// 服务端仍须权威扣减并同步库存，否则重登数量恢复；广播走 S→C op 80 顶部轮播。
+// 小喇叭物品 item_id=10008（cat15 Item/ItemSpeaker，商城单卖/6 个装）。
 public sealed record SpeakerRequest(
     int Type,
     int Style,
-    int Count,
-    IReadOnlyList<int> LineLengths,
+    IReadOnlyList<string> Lines,
     int Tail,
     int RestLength,
     int TotalLength,
     bool ParseFailed) : IInboundPacket<SpeakerRequest>
 {
+    // 小喇叭物品 id（item_def cat15 唯一条目）。
+    public const int SpeakerItemId = 10008;
+
+    // 行数上限：客户端多行宏最多 3 行（SpeakerMulti00..22），留余量防畸形包。
+    public const int MaxLines = 16;
+
     public static SpeakerRequest Parse(ref PacketReader reader)
     {
         var totalLength = reader.Remaining;
         var type = -1;
         var style = -1;
-        var count = -1;
-        var lineLengths = new List<int>();
+        var lines = new List<string>();
         var tail = -1;
         try
         {
             type = AuditParse.ByteOrNeg(ref reader);
             style = AuditParse.ByteOrNeg(ref reader);
-            count = AuditParse.ByteOrNeg(ref reader);
-            // 行数上限 16 与原版一致，防畸形 count 撑爆审计摘要；喊话文本只记长度。
-            for (var i = 0; i < count && i < 16 && reader.Remaining >= 2; i++)
+            var count = AuditParse.ByteOrNeg(ref reader);
+            if (count < 0 || count > MaxLines)
             {
-                lineLengths.Add(AuditParse.StringLengthOrNeg(ref reader));
+                return new SpeakerRequest(
+                    type, style, lines, tail, reader.Remaining, totalLength, true);
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                lines.Add(reader.ReadTokenString());
             }
 
             tail = AuditParse.ByteOrNeg(ref reader);
@@ -198,11 +211,11 @@ public sealed record SpeakerRequest(
         catch (ProtocolException)
         {
             return new SpeakerRequest(
-                type, style, count, lineLengths, tail, reader.Remaining, totalLength, true);
+                type, style, lines, tail, reader.Remaining, totalLength, true);
         }
 
         return new SpeakerRequest(
-            type, style, count, lineLengths, tail, reader.Remaining, totalLength, false);
+            type, style, lines, tail, reader.Remaining, totalLength, false);
     }
 }
 
@@ -211,13 +224,56 @@ public sealed class SpeakerHandler(GameContext game, ILogger? logger = null)
 {
     public void Handle(ClientSession session, SpeakerRequest request)
     {
-        _ = game;
+        var lines = request.Lines
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0)
+            .ToArray();
+        var profile = HandlerSupport.Player(game, session);
+        if (request.ParseFailed || profile is null || lines.Length == 0)
+        {
+            AuditLog.Log(
+                logger, "Speaker", 72, "喇叭喊话拒绝",
+                $"parseFailed={request.ParseFailed} bound={profile is not null} lines={lines.Length}",
+                request.TotalLength, session);
+            return;
+        }
+
+        // 每行消耗 1 个小喇叭（与客户端本地扣减一致）；不足整单拒绝不误扣不广播。
+        if (!game.Players.TryConsumeItem(
+                profile.UserId, SpeakerRequest.SpeakerItemId, lines.Length, out var remaining))
+        {
+            AuditLog.Log(
+                logger, "Speaker", 72, "喇叭数量不足拒绝",
+                $"need={lines.Length} have={remaining}",
+                request.TotalLength, session);
+            session.Send(new ChatSystemNoticePacket("小喇叭数量不足"));
+            return;
+        }
+
+        // 库存同步与进频道握手同序：op413 → op198 全量 → op413。
+        var entries = UserInventoryPacket.EntriesOf(profile.Inventory);
+        session.Send(
+            new UserInventoryInfoPacket(),
+            new UserInventoryPacket(Inventories: [entries, entries]),
+            new UserInventoryInfoPacket());
+
+        // 单频道下广播给全部已绑定在线玩家（含发送者，客户端不做本地回显）。
+        // TODO 待逆向确认：类型字段是否区分小喇叭频道/大喇叭全服范围，现统一全服广播。
+        var packet = new SpeakerBroadcastPacket(
+            Style: Math.Clamp(request.Style, 0, 5),
+            Lines: lines.Select(line => ChatLine.Format(profile.CharName, line)).ToArray());
+        foreach (var target in game.ConnectedClients().Append(session).Distinct())
+        {
+            if (target.IsConnected)
+            {
+                target.Send(packet);
+            }
+        }
+
         AuditLog.Log(
             logger, "Speaker", 72, "喇叭喊话",
-            request.ParseFailed
-                ? "payload解析失败"
-                : $"type={request.Type} style={request.Style} count={request.Count} " +
-                  $"lineLens={AuditLog.List(request.LineLengths)} tail={request.Tail}",
+            $"type={request.Type} style={request.Style} lines={lines.Length} " +
+            $"remaining={remaining} tail={request.Tail}",
             request.TotalLength, session);
     }
 }

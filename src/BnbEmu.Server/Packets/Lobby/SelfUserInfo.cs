@@ -5,8 +5,10 @@ using BnbEmu.Server.Protocol;
 namespace BnbEmu.Server.Packets.Lobby;
 
 // 本机玩家信息条目（UserSimpleInfo 布局，op 72/81 复用同布局但不读尾字段）。
-// Session 为角色名令牌；Grade 段位码；Level 等级；LevelIconEffect 官方恒 50；
-// Nameplate 名牌背景 IDDeco 序号（0 无）；GradeStep 段位子档；ExpPercent 经验千分比 0..999；
+// Session 为角色名令牌；Grade 段位码；Level 等级；
+// LevelIconEffect 勋章效果物品 item_id（官方默认 50，已穿戴 cat5 时为其 id）；
+// Nameplate 名牌背景 IDDeco 序号（0 无）；GradeStep 段位背景样式号
+// （cat28 GradeDeco 的 target_char_id，0 未穿戴）；ExpPercent 经验千分比 0..999；
 // 其余 Unk* 官方恒 0、语义未确认（TODO 待逆向确认），保留原名与原宽度。
 // 条件字段（feature 6/47）本客户端关闭，不可补发否则错位。
 public sealed record SelfUserInfoEntry(
@@ -36,10 +38,15 @@ public sealed record SelfUserInfoEntry(
         $"SelfUserInfoEntry {{ Session = <{Session.Length}B>, Level = {Level}, Grade = {Grade}, " +
         $"Nameplate = {Nameplate}, ExpPercent = {ExpPercent} }}";
 
-    // 从玩家档案快照（名牌/经验由调用方按 AppearanceRules 算好传入）。
+    // 从玩家档案快照（名牌/经验由调用方按 AppearanceRules 算好传入；
+    // 勋章效果与段位背景样式在此按已穿戴装备补齐，与 op72 列表条目一致）。
     public static SelfUserInfoEntry FromDomain(PlayerProfile profile, int nameplate = 0, int expPercent = 0) =>
         new(Session: SsdCodec.EncodeName(profile.CharName),
-            Level: profile.Level, Nameplate: nameplate, ExpPercent: expPercent);
+            Level: profile.Level,
+            LevelIconEffect: AppearanceRules.LevelIconEffectItemId(profile),
+            Nameplate: nameplate,
+            GradeStep: AppearanceRules.GradeDecoStyle(profile),
+            ExpPercent: expPercent);
 
     internal void Write(ref PacketWriter writer)
     {

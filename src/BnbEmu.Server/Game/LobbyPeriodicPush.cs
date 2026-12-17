@@ -163,7 +163,7 @@ public sealed class LobbyPeriodicPush
         {
             if (_game.Players.CurrentPlayer(client) is { } profile)
             {
-                live.Add(new SessionEntry(profile.CharName, profile.Level));
+                live.Add(SessionEntry.FromDomain(profile));
             }
         }
 

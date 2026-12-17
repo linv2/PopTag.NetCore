@@ -155,8 +155,8 @@ public class ChineseNamesTest
     public void 物品定义Desc换中文且Name资源路径不动()
     {
         var items = ItemDefCatalog.DefaultItems;
-        // 物品定义 7329 + 装扮克隆 2707 + 表情克隆 2268 = 12304（item_def.json）。
-        Assert.Equal(12304, items.Count);
+        // 物品定义 7329 + 装扮克隆 2707 + 表情克隆 2268 + 勋章效果默认物品 1 = 12305。
+        Assert.Equal(12305, items.Count);
         // desc 一律非空（原表 desc 为空的条目会由 LocalChineseNames 按类别兜底命名）。
         Assert.True(items.All(item => !string.IsNullOrWhiteSpace(item.Desc)), "desc 不可为空");
         // name 是资源路径，不动。
@@ -195,10 +195,11 @@ public class ChineseNamesTest
     {
         var items = ShopCatalogData.DefaultItems;
         // 基础表商品 7079 + 装扮克隆 2707 + 表情克隆 2268 = 12054（shop_catalog.json）；
-        // 下发目录再过滤 46 件隐藏水泡样式（Item/Bomb 基础款 26 + hiddenBubbleStyles 20，
-        // 见 ShopCatalogData.LoadDefaultItems），实得 12008。原版测试仍写 12054，
+        // 下发目录再过滤 46 件隐藏水泡样式（Item/Bomb 基础款 26 + hiddenBubbleStyles 20）
+        // 与 40 件本体资源不存在的可预览物品（MissingBodyItemIds，见
+        // ShopCatalogData.LoadDefaultItems），实得 11968。原版测试仍写 12054，
         // 与其自身过滤逻辑不一致（基线即如此），此处按过滤意图修正期望。
-        Assert.Equal(12008, items.Count);
+        Assert.Equal(11968, items.Count);
         var byProd = new Dictionary<int, ShopItemEntry>();
         foreach (var item in items)
         {

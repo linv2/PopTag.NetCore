@@ -44,6 +44,11 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
             bomber INT NOT NULL,
             inventory_json TEXT NOT NULL,
             updated_at BIGINT NOT NULL,
+            gender INT NOT NULL DEFAULT 0,
+            profile_public INT NOT NULL DEFAULT 1,
+            birthday VARCHAR(64) NOT NULL DEFAULT '',
+            couple_notice VARCHAR(256) NOT NULL DEFAULT '',
+            couple_message VARCHAR(256) NOT NULL DEFAULT '',
             PRIMARY KEY (user_id)
         );
         """;
@@ -52,6 +57,7 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
     [
         "user_id", "username", "username_key", "char_name", "level", "exp", "lucci", "cash",
         "win", "draw", "lose", "motto", "favorite", "bomber", "inventory_json", "updated_at",
+        "gender", "profile_public", "birthday", "couple_notice", "couple_message",
     ];
 
     private readonly SqliteStoreDatabase _db;
@@ -75,6 +81,7 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
         _db = new SqliteStoreDatabase(dbPath, _logger);
         try
         {
+            MigrateProfileColumns();
             _db.EnsureSchema(
                 "players",
                 CreatePlayersTableSql,
@@ -102,6 +109,47 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
     {
     }
 
+    // MyPage 资料列迁移：旧 bnb.db 无性别/公开/生日/宣言列，启动时 ALTER 补列带默认值，
+    // 不动既有数据；新库由建表语句直接带列，此处查到齐全即跳过。
+    private void MigrateProfileColumns()
+    {
+        (string Column, string Definition)[] added =
+        [
+            ("gender", "INT NOT NULL DEFAULT 0"),
+            ("profile_public", "INT NOT NULL DEFAULT 1"),
+            ("birthday", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ("couple_notice", "VARCHAR(256) NOT NULL DEFAULT ''"),
+            ("couple_message", "VARCHAR(256) NOT NULL DEFAULT ''"),
+        ];
+        lock (_db.Gate)
+        {
+            using var command = _db.Connection.CreateCommand();
+            command.CommandText = CreatePlayersTableSql;
+            command.ExecuteNonQuery();
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            command.CommandText = "PRAGMA table_info(players);";
+            using (var reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    existing.Add(reader.GetString(1));
+                }
+            }
+
+            foreach (var (column, definition) in added)
+            {
+                if (existing.Contains(column))
+                {
+                    continue;
+                }
+
+                command.CommandText = $"ALTER TABLE players ADD COLUMN {column} {definition};";
+                command.ExecuteNonQuery();
+                _logger.LogInformation("[SqlitePlayerRepository] 迁移补列 players.{Column}", column);
+            }
+        }
+    }
+
     private void LoadAll()
     {
         lock (_db.Gate)
@@ -109,7 +157,8 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
             using var command = _db.Connection.CreateCommand();
             command.CommandText = """
                 SELECT user_id, username, char_name, level, exp, lucci, cash, win, draw, lose,
-                       motto, favorite, bomber, inventory_json
+                       motto, favorite, bomber, inventory_json,
+                       gender, profile_public, birthday, couple_notice, couple_message
                 FROM players;
                 """;
             using var reader = command.ExecuteReader();
@@ -143,7 +192,12 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
             motto: reader.GetString(10),
             favorite: reader.GetString(11),
             bomber: reader.GetInt32(12),
-            inventory: InventoryJson.Deserialize(reader.GetString(13), userId));
+            inventory: InventoryJson.Deserialize(reader.GetString(13), userId),
+            gender: reader.GetInt32(14),
+            profilePublic: reader.GetInt32(15) != 0,
+            birthday: reader.GetString(16),
+            coupleNotice: reader.GetString(17),
+            coupleMessage: reader.GetString(18));
     }
 
     public PlayerProfile? FindByUserId(int userId) =>
@@ -181,7 +235,12 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
                 profile.Motto,
                 profile.Favorite,
                 profile.Bomber,
-                InventoryJson.Serialize(profile.Inventory));
+                InventoryJson.Serialize(profile.Inventory),
+                profile.Gender,
+                profile.ProfilePublic,
+                profile.Birthday,
+                profile.CoupleNotice,
+                profile.CoupleMessage);
         }
 
         lock (_db.Gate)
@@ -199,10 +258,12 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
             command.CommandText = """
                 INSERT INTO players (
                     user_id, username, username_key, char_name, level, exp, lucci, cash,
-                    win, draw, lose, motto, favorite, bomber, inventory_json, updated_at)
+                    win, draw, lose, motto, favorite, bomber, inventory_json, updated_at,
+                    gender, profile_public, birthday, couple_notice, couple_message)
                 VALUES (
                     $userId, $username, $usernameKey, $charName, $level, $exp, $lucci, $cash,
-                    $win, $draw, $lose, $motto, $favorite, $bomber, $inventoryJson, $updatedAt)
+                    $win, $draw, $lose, $motto, $favorite, $bomber, $inventoryJson, $updatedAt,
+                    $gender, $profilePublic, $birthday, $coupleNotice, $coupleMessage)
                 ON CONFLICT(user_id) DO UPDATE SET
                     username = excluded.username,
                     username_key = excluded.username_key,
@@ -218,7 +279,12 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
                     favorite = excluded.favorite,
                     bomber = excluded.bomber,
                     inventory_json = excluded.inventory_json,
-                    updated_at = excluded.updated_at;
+                    updated_at = excluded.updated_at,
+                    gender = excluded.gender,
+                    profile_public = excluded.profile_public,
+                    birthday = excluded.birthday,
+                    couple_notice = excluded.couple_notice,
+                    couple_message = excluded.couple_message;
                 """;
             command.Parameters.AddWithValue("$userId", snapshot.UserId);
             command.Parameters.AddWithValue("$username", snapshot.Username);
@@ -236,6 +302,11 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
             command.Parameters.AddWithValue("$bomber", snapshot.Bomber);
             command.Parameters.AddWithValue("$inventoryJson", snapshot.InventoryJson);
             command.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$gender", snapshot.Gender);
+            command.Parameters.AddWithValue("$profilePublic", snapshot.ProfilePublic ? 1 : 0);
+            command.Parameters.AddWithValue("$birthday", snapshot.Birthday);
+            command.Parameters.AddWithValue("$coupleNotice", snapshot.CoupleNotice);
+            command.Parameters.AddWithValue("$coupleMessage", snapshot.CoupleMessage);
             command.ExecuteNonQuery();
             transaction.Commit();
 
@@ -347,7 +418,12 @@ public sealed class SqlitePlayerRepository : IPlayerRepository
         string Motto,
         string Favorite,
         int Bomber,
-        string InventoryJson);
+        string InventoryJson,
+        int Gender,
+        bool ProfilePublic,
+        string Birthday,
+        string CoupleNotice,
+        string CoupleMessage);
 
     /// <summary>
     /// inventory_json 编解码：形状与原 kotlinx.serialization 的 PersistedInventory 一致。

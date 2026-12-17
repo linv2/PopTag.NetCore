@@ -9,7 +9,8 @@
     "note": "前 882 条来自 item_def_base.bin 基准；后续条目由 tools/data/sync_shop_from_resources.py 扫描 resource/ 批量补全；每条物品定义一行便于 diff。"
   },
   "items": [
-    {"item_id":1,"category":15,"name":"Dao","skin_id":0,"target_char_id":0,"param":0,"desc":"","flags":1,"status":0},
+    {"item_id":1,"category":15,"name":"Dao","skin_id":0,"target_char_id":0,"param":-1,"desc":"","flags":1,"status":0},
+    {"item_id":50,"category":5,"name":"Item/LevelIconEffect","skin_id":0,"target_char_id":0,"param":0,"desc":"Level Icon Effect","flags":0,"status":1},
     {"item_id":30000,"category":3,"name":"Dao","skin_id":0,"target_char_id":0,"param":0,"desc":"","flags":0,"status":0},
     {"item_id":30001,"category":3,"name":"Dao","skin_id":0,"target_char_id":0,"param":1,"desc":"","flags":0,"status":0},
     {"item_id":31000,"category":3,"name":"Dao","skin_id":0,"target_char_id":1,"param":0,"desc":"","flags":0,"status":0},

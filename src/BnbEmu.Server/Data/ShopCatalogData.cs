@@ -657,6 +657,8 @@ public static class ShopCatalogData
     //    Item/ 前缀与 Icon/Set_defaulticon 是通用资源名，op 60 定义表已有同名，
     //    图标由定义表 skin/param 定位；cat18 名牌 desc（IDDeco/IDDeco_Cxxx）与
     //    定义表图标名（Icon/ItemIDdeco_Cxxx）重复。cat19/12 的具体资源路径 desc 保留。
+    //    例外：图标直接读 desc 的分类（cat 9/21/22/23/33，见 DescIconCategories）
+    //    desc 必须保留，清掉会让高级票/双倍卡/套装图标回落 Set_defaulticon。
     // 原始英文表仍由 LoadBaseItems 提供（BuildBlock 往返基准用它）。
     //
     // Fish PopTag2010 目录对齐：基础款水泡定义名 Item/Bomb 与无图标的隐藏样式
@@ -665,6 +667,42 @@ public static class ShopCatalogData
     {
         6, 89, 90, 91, 92, 93, 94, 95, 96,
         97, 99, 100, 107, 108, 109, 110, 121, 122, 126, 134,
+    };
+
+    // 本体资源在英文版客户端（fx/CharTE/EmoTE）不存在的可预览物品，只保留定义、
+    // 不进商城目录（与隐藏水泡样式同一处理）：图标虽在，点击预览时客户端按
+    // skin/target/param 拼出的本体记录查不到（CA.exe 0x00458AEB / 0x0046A19A
+    // 加载失败直接返回），表现为预览变灰、人物穿不上。2026-12-17 全量静态核对
+    // 12054 行目录得出：CharDeco 12 件（图标 Icon/CharDeco_*icon 在，本体
+    // CharDeco/CharDeco_* 或 CharDecoAdj/CharDecoAdj_*LeftLayerStatic 不在）、
+    // 纸娃娃 1 件（979033001 目录 desc 写 A29_30_3001，但客户端按 skin=29 的
+    // BomberAttr 组号只会拼 A19_30_3001，英文版无此记录）、表情 7-555 共 27 件
+    // （Icon/Emotion_H555Icon 与 Character/C{当前角色}-EmotionH555 均不在，
+    // 图标回落 Shop/EmotSpecial、预览无本体）。幻影 MotionBlur 6 件走残影
+    // 分支不查 CharDeco 本体，不在此列。
+    private static readonly HashSet<int> MissingBodyItemIds = new()
+    {
+        900000207, 900000247, 900000296, 900000310, 900000317,
+        900300081, 900300085, 900600075, 900600108, 900600170,
+        900603093, 900603141, 979033001,
+        985000083, 985010083, 985020083, 985030083, 985040083,
+        985050083, 985060083, 985070083, 985080083, 985090083,
+        985100083, 985110083, 985120083, 985130083, 985140083,
+        985150083, 985160083, 985170083, 985180083, 985190083,
+        985240083, 985250083, 985260083, 985270083, 985280083,
+        985290083, 985310083,
+    };
+
+    // 商城图标直接读目录 desc 的分类（CA.exe 0x00661BE6：cat 9/17 与套装
+    // 21~26 走 desc 分支；cat 33 定义图标为空串时回落 desc），desc 精简时
+    // 必须保留，否则图标回落 Icon/Set_defaulticon（高级票/双倍卡显示套装图）。
+    private static readonly HashSet<int> DescIconCategories = new()
+    {
+        ItemCategory.PremiumTicket,
+        ItemCategory.ShopSet21,
+        ItemCategory.ShopSet22,
+        ItemCategory.ShopSet23,
+        ItemCategory.DoubleCard,
     };
 
     /// <summary>当前生效目录的在售条目（无覆盖时与基础目录一致）。</summary>
@@ -676,6 +714,12 @@ public static class ShopCatalogData
         var filtered = LoadBaseItems()
             .Where(item =>
             {
+                // 本体资源不存在的可预览物品不进目录（见 MissingBodyItemIds）。
+                if (MissingBodyItemIds.Contains(item.ItemId))
+                {
+                    return false;
+                }
+
                 if (item.Category != ItemCategory.Bomb)
                 {
                     return true;
@@ -694,10 +738,13 @@ public static class ShopCatalogData
             .Select(item => item with
             {
                 Name = LocalChineseNames.Item(item.Name, item.Desc, item.Category, item.ItemId),
-                Desc = item.Category == ItemCategory.CharacterModel ||
-                       item.Category == ItemCategory.IdDeco ||
-                       item.Desc.StartsWith("Item/", StringComparison.Ordinal) ||
-                       item.Desc == "Icon/Set_defaulticon"
+                // 图标靠 desc 的分类（DescIconCategories）保留 desc；其余通用名
+                // desc 精简清空，图标由 op 60 定义表 skin/target/param 定位。
+                Desc = !DescIconCategories.Contains(item.Category) &&
+                       (item.Category == ItemCategory.CharacterModel ||
+                        item.Category == ItemCategory.IdDeco ||
+                        item.Desc.StartsWith("Item/", StringComparison.Ordinal) ||
+                        item.Desc == "Icon/Set_defaulticon")
                     ? ""
                     : item.Desc,
             })

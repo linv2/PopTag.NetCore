@@ -82,6 +82,11 @@ public sealed class PlayerProfile
         string motto = DefaultMotto,
         string favorite = DefaultFavorite,
         int bomber = (int)CharacterType.Dao,
+        int gender = 0,
+        bool profilePublic = true,
+        string birthday = "",
+        string coupleNotice = "",
+        string coupleMessage = "",
         IEnumerable<UserItemEntry>? inventory = null)
     {
         UserId = userId;
@@ -97,6 +102,11 @@ public sealed class PlayerProfile
         Motto = motto ?? throw new ArgumentNullException(nameof(motto));
         Favorite = favorite ?? throw new ArgumentNullException(nameof(favorite));
         Bomber = bomber;
+        Gender = gender;
+        ProfilePublic = profilePublic;
+        Birthday = birthday ?? "";
+        CoupleNotice = coupleNotice ?? "";
+        CoupleMessage = coupleMessage ?? "";
         MutableInventory = inventory is null
             ? new List<UserItemEntry>(StarterKit.DefaultInventory())
             : new List<UserItemEntry>(inventory);
@@ -117,6 +127,15 @@ public sealed class PlayerProfile
 
     // 玩家当前选中的角色
     public int Bomber { get; set; }
+
+    // MyPage 个人资料（op65/op291 提交、op73 名片回填）：
+    // 性别 0=男 1=女；个人信息公开开关（关时他人名片介绍/生日/性别显示 Private）；
+    // 生日、情侣/单身宣言 A（op65 s5）、情侣共同留言 B（op291）。
+    public int Gender { get; set; }
+    public bool ProfilePublic { get; set; }
+    public string Birthday { get; set; }
+    public string CoupleNotice { get; set; }
+    public string CoupleMessage { get; set; }
 
     // 库存的内部可变列表（原版 internal mutableInventory）。
     // 仅供同程序集的 PlayerService / GmService 做变更；其余调用方只读 Inventory。

@@ -9,8 +9,8 @@ namespace BnbEmu.Server.Packets;
 // sub_4A6ADA 取出作「频道类型/分级」，也用于选 ChannelDesc%d 文案；当前人数来自 op 13）：
 // 50..65、70 为排位/阶梯频道（进这类频道禁用练习模式等大厅功能，切勿当中性值）；
 // 1 新手、2/84/70 推荐、80 推荐、0x80 双人、0 普通自由频道。
-// 抓包 Town/SquareCompat 分级为 1 会把等级 1 玩家强制拉回 Beginner 页并覆写记住的页签，
-// 模拟器只把这两条改成 0，其余保留抓包原值（Ranked 仍是 50）。
+// 抓包 Town/SquareCompat 分级为 1 会把等级 1 玩家强制拉回 Beginner 页并覆写记住的页签；
+// 现已改单频道（见 ChannelCatalog），排位/大地图频道条目不再下发，分级常量保留作协议语义记录。
 public static class ChannelGrade
 {
     public const int Normal = 0;
@@ -63,18 +63,18 @@ public sealed record ChannelEntry(
     }
 }
 
-// 抓包频道表（login.pcap sq=46，5 频道）：op 11 除 Town/SquareCompat 分级字节外与原块逐字节一致；
-// op 13 条目与本表一一对应，改频道清单两包同步生效。Ip 由配置注入（原 ServerConfig.current）。
+// 单频道表：只保留抓包频道表（login.pcap sq=46 原 5 频道）的首条普通频道 PopTag-Forever，
+// 条目字段保持抓包原值（MaxCount 150 不放大：语义未钉死，私服人数远达不到，改值无收益）；
+// Ranked 排位分级、Town/SquareCompat 大地图条目已移除，服务端无代码依赖其分级/大地图标记
+// （对局 channelGrade 在真实路径恒为默认 0）。op 13 条目与本表一一对应，改频道清单两包同步生效。
+// Ip 由配置注入（原 ServerConfig.current）。
 public static class ChannelCatalog
 {
-    public static IReadOnlyList<ChannelEntry> Entries(string serverIp) => new[]
-    {
-        new ChannelEntry("PopTag-Forever", MaxCount: 150, Ip: serverIp, State: 88),
-        new ChannelEntry("Ranked", MaxCount: 150, ChannelGrade: ChannelGrade.Ladder, Ip: serverIp, SubMapNo: 0x0A, State: 7),
-        new ChannelEntry("Baby-Channel", MaxCount: 150, Ip: serverIp, State: 7),
-        new ChannelEntry("Town", MaxCount: 200, MapNo: 0x78, Ip: serverIp, BigMap: true),
-        new ChannelEntry("SquareCompat", MaxCount: 200, MapNo: 0x50, Ip: serverIp, BigMap: true),
-    };
+    // 唯一频道条目；MapNo=0x0A 即客户端点击该频道时 op 6 携带的 channelId（抓包 E1(10)）。
+    public static ChannelEntry SoleEntry(string serverIp) =>
+        new("PopTag-Forever", MaxCount: 150, Ip: serverIp, State: 88);
+
+    public static IReadOnlyList<ChannelEntry> Entries(string serverIp) => [SoleEntry(serverIp)];
 }
 
 // S→C op 11：频道（服务器）列表（CCenterProcess::MakeChannelsExtraInfoPacket）。
